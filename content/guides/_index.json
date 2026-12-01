@@ -569,5 +569,93 @@
     "pohovky"
    ]
   }
+ },
+ {
+  "slug": "stojan-na-vanocni-stromek-jak-vybrat",
+  "h1": "Stojan na vánoční stromek: jak vybrat a jak stromek zajistit",
+  "title": "Stojan na vánoční stromek: jak vybrat správný",
+  "date": "2026-12-01",
+  "related": [
+   "/stojany-na-vanocni-stromek/",
+   "/umele-stromky/",
+   "/vanocni-ozdoby/",
+   "/vanocni-osvetleni/"
+  ],
+  "rules": {
+   "cat": [
+    "vanocni-stromek",
+    "vanocni-ozdoby"
+   ]
+  }
+ },
+ {
+  "slug": "rozkladaci-stul-na-vanoce-a-silvestra",
+  "h1": "Rozkládací stůl na Vánoce a Silvestra: jak vybrat, aby se vešli všichni",
+  "title": "Rozkládací stůl na svátky: jak vybrat",
+  "date": "2026-12-01",
+  "related": [
+   "/rozkladaci-jidelni-stoly/",
+   "/jidelni-stoly/",
+   "/jidelni-zidle/",
+   "/svicky-a-svicny/"
+  ],
+  "rules": {
+   "cat": [
+    "jidelni-stoly"
+   ]
+  }
+ },
+ {
+  "slug": "hoste-pres-svatky-rozkladaci-gauc-a-pristylka",
+  "h1": "Hosté přes svátky: rozkládací gauč, matrace a přistýlka v malém bytě",
+  "title": "Hosté přes svátky: kde je ubytovat v malém bytě",
+  "date": "2026-12-01",
+  "related": [
+   "/rozkladaci-pohovky/",
+   "/pohovky/",
+   "/nafukovaci-matrace/",
+   "/deky-a-prehozy/"
+  ],
+  "rules": {
+   "cat": [
+    "pohovky",
+    "nafukovaci-matrace"
+   ]
+  }
+ },
+ {
+  "slug": "vanocni-darky-pro-muze-do-domova",
+  "h1": "Vánoční dárky pro muže do domova: co mu udělá radost",
+  "title": "Vánoční dárky pro muže do domova",
+  "date": "2026-12-01",
+  "related": [
+   "/stolni-lampy/",
+   "/odkladaci-stolky/",
+   "/deky-a-prehozy/",
+   "/kancelarske-zidle/"
+  ],
+  "rules": {
+   "cat": [
+    "deky-a-prehozy"
+   ]
+  }
+ },
+ {
+  "slug": "silvestr-doma-jak-pripravit-byt-na-oslavu",
+  "h1": "Silvestr doma: jak připravit byt, stůl a posezení pro hosty",
+  "title": "Silvestr doma: jak připravit byt na oslavu",
+  "date": "2026-12-01",
+  "related": [
+   "/jidelni-stoly/",
+   "/barove-stoly/",
+   "/dekoracni-osvetleni/",
+   "/pohovky/"
+  ],
+  "rules": {
+   "cat": [
+    "jidelni-stoly",
+    "dekoracni-osvetleni"
+   ]
+  }
  }
 ]
