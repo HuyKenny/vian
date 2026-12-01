@@ -493,7 +493,7 @@ TITLE_RULES = [
     ("garnyze", R(r"garnyz|kolejnic\w* (na zaclon|stropn|zaclon)|zaclonov\w* (kolejnic|tyc)|\btyc\w* na zaclon|\bkoncovk\w* garnyz")),
     ("detsky-textil", R(r"detsk\w* (povleceni|prikryvk|polstar|deck|dek[ay]|osusk|rucnik|textil|prosteradl|mantinel)|povleceni (do postylk|pro deti|detsk)|do postylky|\bmantinel|zavinovack|\bspacak pro deti|\bfusak")),
     ("tapety", R(r"\btapet|fototapet|vliesov\w* tapet")),
-    ("samolepky-na-zed", R(r"samolepk\w* (na zed|na stenu|dekorac|na nabytek)|samolepic\w* (dekor|tapet)|\bsamolepk|nalepk\w* na zed|\bsablon\w* na zed")),
+    ("samolepky-na-zed", R(r"samolepk\w* (na zed|na stenu|dekorac|na nabytek)|samolepic\w* (dekor|tapet)|\bsamolepk|\bnalepk|\bsablon\w* na zed")),
     ("pokojove-rostliny", R(r"pokojov\w* rostlin|\borchidej|\bmonster|\bfikus|\bsukulent|\bkaktus|\bdracen|zamiokulk|sansevier|\bpothos|filodendr|philodendr|kalanchoe|anthurium|spathiphyl|\bcalathe|\bsefler|\bbonsai|\balocasi|\bhoya\b|\bpilea|kapradin|\bbromeli")),
     ("difuzery-a-vune", R(r"\bdifuzer|vonn\w* (difuz|tycink|olej|vosk|sacek|kamen|svic)|aromalamp|aroma ?difuz|vune do (bytu|domu)|bytov\w* (parfem|vune)|\bvonne|esencialn\w* olej|\bkadidl|\bvonna")),
     ("lucerny", R(r"\blucern")),

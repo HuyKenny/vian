@@ -1087,6 +1087,20 @@
    "lw": 252,
    "lh": 120,
    "logo_src": 17914
+  },
+  {
+   "id": "inspio",
+   "name": "Inspio",
+   "domain": "inspio.cz",
+   "network": "dognet",
+   "chid": "AZOxX3Sl",
+   "feed_key": "dg_inspio",
+   "color": "#2E6F73",
+   "exclude": "^(sample|stencil|milestone-card|calendar)\\b",
+   "logo": "/img/shops/inspio.webp",
+   "lw": 360,
+   "lh": 89,
+   "logo_src": 30425
   }
  ]
 }
