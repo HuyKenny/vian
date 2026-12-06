@@ -3,7 +3,7 @@
 
     python3 scripts/kw_analyze.py [sitemap_paths.txt]
 
-sitemap_paths.txt = one live path per line (from sitemap-listings/-landings, saved by the caller); without it every phrase counts as "no page".
+sitemap_paths.txt = one live path per line (from sitemap-rooms/-categories/-brands/-shops/-landings, saved by the caller); without it every phrase counts as "no page".
 Steps: merge phrase variants (diacritics / no diacritics = one intent, volumes summed), drop noise (food, football players, games for PC ...),
 classify the intent (question, brand, licence, age/gender, occasion, price, material/feature, comparison, product type), map to an existing
 page by stems of the significant words, score the opportunity (volume x ease x season). Nothing here touches the site."""

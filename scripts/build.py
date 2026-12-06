@@ -334,19 +334,19 @@ def main():
             continue
         subs = [(k, by_cat[k]) for k in X.CATS if X.CATS[k][1] == room and k in S.cat_ok]
         j = write_json(out, S, room, items)
-        paged(out, S, f"/{room}/", items, lambda: room_page(S, room, items, subs, j), "listings")
+        paged(out, S, f"/{room}/", items, lambda: room_page(S, room, items, subs, j), "rooms")
     for k in X.CATS:
         ps = sorted(by_cat.get(k, []), key=pop_key)
         if not ps:
             continue
         j = write_json(out, S, k, ps)
-        paged(out, S, f"/{k}/", ps, lambda: category_page(S, k, ps, j), "listings", index=k in S.cat_ok)
+        paged(out, S, f"/{k}/", ps, lambda: category_page(S, k, ps, j), "categories", index=k in S.cat_ok)
     for k in SC.SUBCATS:
         if k not in S.cat_ok:
             continue
         ps = sorted(by_cat[k], key=pop_key)
         j = write_json(out, S, k, ps)
-        paged(out, S, f"/{k}/", ps, lambda: category_page(S, k, ps, j), "listings", index=True)
+        paged(out, S, f"/{k}/", ps, lambda: category_page(S, k, ps, j), "categories", index=True)
 
     # ---------------- landings (facets, hubs, hand-written)
     for L in landings:
@@ -358,7 +358,7 @@ def main():
     for b, ps in brand_pages.items():
         ps = sorted(ps, key=pop_key)
         j = write_json(out, S, f"z-{b}", ps)
-        paged(out, S, f"/znacky/{b}/", ps, lambda: brand_page(S, b, ps, j), "listings", index=len(ps) >= 12)
+        paged(out, S, f"/znacky/{b}/", ps, lambda: brand_page(S, b, ps, j), "brands", index=len(ps) >= 12)
     out.page("/znacky/", brands_index(S, brand_pages, brand_name), "pages")
     sale = sorted([p for p in products if R.Site.discount(p) >= 10], key=lambda p: -R.Site.discount(p))
     if sale:
@@ -389,7 +389,7 @@ def main():
         if not ps:
             continue
         j = write_json(out, S, f"o-{s['id']}", ps)
-        paged(out, S, f"/obchody/{s['id']}/", ps, lambda: shop_page(S, s, ps, j), "listings", index=len(ps) >= 12)
+        paged(out, S, f"/obchody/{s['id']}/", ps, lambda: shop_page(S, s, ps, j), "shops", index=len(ps) >= 12)
     out.page("/obchody/", shops_page(S, shops, present, products), "pages")
     out.page("/jak-srovnavame/", about_page(S, present), "pages")
     out.page("/kontakt/", contact_page(S), "pages")
