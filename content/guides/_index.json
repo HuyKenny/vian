@@ -1,5 +1,23 @@
 [
  {
+  "slug": "pelisek-a-skrabadlo-do-interieru",
+  "h1": "Pelíšek, škrabadlo a akvárium, které ladí s interiérem",
+  "title": "Pelíšek, škrabadlo a akvárium do interiéru",
+  "date": "2026-12-08",
+  "related": [
+   "/koberce/",
+   "/police/",
+   "/deky-a-prehozy/",
+   "/ulozne-boxy-a-kose/"
+  ],
+  "rules": {
+   "cat": [
+    "koberce",
+    "ulozne-boxy-a-kose"
+   ]
+  }
+ },
+ {
   "slug": "jak-ozdobit-vanocni-stromek",
   "h1": "Jak ozdobit vánoční stromek: postup, barevná schémata a inspirace",
   "date": "2026-11-17",
