@@ -1101,6 +1101,19 @@
    "lw": 360,
    "lh": 89,
    "logo_src": 30425
+  },
+  {
+   "id": "edaxo",
+   "name": "Edaxo",
+   "domain": "edaxo.cz",
+   "network": "ehub",
+   "a_bid": "3cb0f82e",
+   "feed_key": "eh_edaxo",
+   "color": "#D6192B",
+   "exclude": "^Heureka\\.cz \\| (Jídlo|Kosmetika|Bílé zboží)",
+   "logo": "/img/shops/edaxo.webp",
+   "lw": 234,
+   "lh": 80
   }
  ]
 }
