@@ -1998,4 +1998,4 @@
 /drzak-rucniku-keuco-moll-chrom-12701010800/ /rucniky-a-osusky/ 301
 /drzak-rucniku-keuco-moll-chrom-12718010000/ /rucniky-a-osusky/ 301
 /drzak-rucniku-keuco-moll-chrom-12720010000/ /rucniky-a-osusky/ 301
-/drzak-rucniku-keuco-moll-chrom-12721010000/ /rucniky-a-osusky/ 301
+/sitemap.xml /sitemap_index.xml 301
