@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""data/gone-legacy.tsv: product URLs from the 404 logs that this catalogue never had (the old vian.cz shop: /produkt/<name>-<id>/)
--> the category their words classify into. build.py (redirect_stubs) turns each line into a redirect page to the nearest built
-listing, within the same VIAN_REDIRECT_CAP as dead catalogue products. Only confident matches (a strong title phrase) get a line;
-the rest stay 404 with the client-side nearest-page suggestions.
+"""Product URLs from the 404 logs that this catalogue does not have (an older shop on the domain, or products dropped before
+dead URLs got redirect pages) -> the category their words classify into. Only confident matches (a strong title phrase).
 
-    python3 scripts/legacy_gone.py <404-report.json> [...]     # rows: {"path": "/produkt/<slug>/", "kind": "real", "cf_hits": n, ...}
+    python3 scripts/legacy_gone.py [--redirects] <404-report.json> [...]   # rows: {"path", "kind": "real", "cf_hits", "gsc"}
 
-_redirects is no option here: data/redirects.txt already holds the 2 000 static rules Cloudflare allows."""
+--redirects: real 301 rules in a marked block of data/redirects.txt (build.py redirects_file skips a source that is a live
+             page again and sends a rule whose category left to the nearest listing). Capped at MAX_RULES and so that the
+             file keeps well under the 2 000 static rules Cloudflare allows.
+default:     data/gone-legacy.tsv (slug <TAB> category) for build.py redirect_stubs - when _redirects is full."""
 import json
 import re
 import sys
@@ -16,36 +17,58 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import taxonomy as X  # noqa: E402
 
 APP = Path(__file__).resolve().parent.parent
-OUT = APP / "data/gone-legacy.tsv"
+TSV = APP / "data/gone-legacy.tsv"
+RED = APP / "data/redirects.txt"
+MARK = "# --- product URLs from the 404 logs (scripts/legacy_gone.py) ---"
+MAX_RULES, STATIC_BUDGET = 600, 1500
 SPAM = re.compile(r"casino|kasino|poker|slot|viagra|cialis|porn|xxx|sex|escort|loan|pujck|crypto", re.I)
+SRC = re.compile(r"/produkt/([a-z0-9][a-z0-9_-]{0,200})/(?:\d{1,5}/)?")
 
 
-def main(reports):
-    have = {}
-    if OUT.exists():
-        for l in OUT.read_text().splitlines():
-            if l.strip() and not l.startswith("#"):
-                s, c = l.split("\t")[:2]
-                have[s] = c
+def category(slug):
+    words = re.sub(r"[-_]\d{5,}$", "", slug).replace("-", " ").replace("_", " ")
+    cat, strong = X.title_class({"t": words})
+    return cat if cat and cat != X.VETOED and strong and cat in X.TREE else None
+
+
+def main(args):
+    redirects = "--redirects" in args
     rows = []
-    for f in reports:
+    for f in (a for a in args if not a.startswith("--")):
         rows += json.loads(Path(f).read_text())["rows"]
-    rows.sort(key=lambda r: -(r.get("cf_hits") or 0) - 1000 * bool(r.get("gsc")))
+    rows.sort(key=lambda r: -(r.get("cf_hits") or 0) - 1000 * bool(r.get("gsc")) - 100 * len(r.get("linked_from") or []))
+    if redirects:
+        text = RED.read_text() if RED.exists() else "# old URL -> new URL, status (build.py redirects_file)\n"
+        head, _, block = text.partition(MARK)
+        have = {l.split()[0]: l.split()[1] for l in block.splitlines() if l.strip() and not l.startswith("#")}
+        other = {l.split()[0] for l in head.splitlines() if l.strip() and not l.startswith("#")}
+        budget = min(MAX_RULES, STATIC_BUDGET - len(other))
+    else:
+        have = {}
+        if TSV.exists():
+            have = dict(l.split("\t")[:2] for l in TSV.read_text().splitlines() if l.strip() and not l.startswith("#"))
+        budget = 10 ** 9
     added = skipped = 0
     for r in rows:
-        m = re.fullmatch(r"/produkt/([a-z0-9][a-z0-9-]{0,200})/", r["path"])
-        if r.get("kind") != "real" or not m or m.group(1) in have or SPAM.search(r["path"]):
+        m = SRC.fullmatch(r["path"])
+        if r.get("kind") != "real" or not m or SPAM.search(r["path"]) or len(have) >= budget:
             continue
-        words = re.sub(r"-\d{5,}$", "", m.group(1)).replace("-", " ")
-        cat, strong = X.title_class({"t": words})
-        if not cat or cat == X.VETOED or not strong or cat not in X.TREE:
+        key = r["path"] if redirects else m.group(1)
+        if key in have or (redirects and key in other) or (not redirects and r["path"] != f"/produkt/{m.group(1)}/"):
+            continue
+        cat = category(m.group(1))
+        if not cat:
             skipped += 1
             continue
-        have[m.group(1)] = cat
+        have[key] = f"/{cat}/" if redirects else cat
         added += 1
-    OUT.write_text("# old product URL slug <TAB> category (scripts/legacy_gone.py; build.py writes redirect pages)\n"
-                   + "".join(f"{s}\t{c}\n" for s, c in have.items()))
-    print(f"{OUT.name}: {len(have)} lines ({added} new, {skipped} without a confident category)")
+    if redirects:
+        RED.write_text(head.rstrip("\n") + "\n" + MARK + "\n" + "".join(f"{s} {t} 301\n" for s, t in have.items()))
+        print(f"{RED.name}: {len(have)} product rules in the 404 block ({added} new, {skipped} without a confident category, budget {budget})")
+    else:
+        TSV.write_text("# old product URL slug <TAB> category (scripts/legacy_gone.py; build.py writes redirect pages)\n"
+                       + "".join(f"{s}\t{c}\n" for s, c in have.items()))
+        print(f"{TSV.name}: {len(have)} lines ({added} new, {skipped} without a confident category)")
 
 
 if __name__ == "__main__":
