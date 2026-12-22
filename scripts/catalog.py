@@ -26,7 +26,7 @@ TODAY = date.today()
 DAY = TODAY.toordinal()
 GONE_DAYS = 45            # an out-of-stock product keeps its page ("momentálně nedostupné") this long, then a redirect stub
 REDIRECT_DAYS = 365       # ... then its URL is an instant redirect to its category this long (Kenny 22. 12. 2026), then 404
-REDIRECT_CAP = int(os.environ.get("VIAN_REDIRECT_CAP", "20000"))   # stubs are files (Worker file limit): newest kept, oldest drop first
+REDIRECT_CAP = int(os.environ.get("VIAN_REDIRECT_CAP", "20000"))   # bookkeeping only (slug -> category); build.py STUB_CAP decides the files
 HISTORY_DAYS = 120
 
 
@@ -565,13 +565,13 @@ def collect_study_data(products, state):
             agg.pop(k)
 
 
-def gone_products(products, state, last_seen_snapshot):
+def gone_products(products, state, last_seen_snapshot, offered=None):
     """Products that disappeared keep a "momentálně nedostupné" page for GONE_DAYS (search engines and links keep
     working; the page points to similar pieces). After that their URL becomes a redirect stub to the category for
     REDIRECT_DAYS: state["moved"] = {slug: [category, first stub day]}, at most REDIRECT_CAP (oldest drop first)."""
     gone = state.setdefault("gone", {})
     moved = state.setdefault("moved", {})
-    live = {p["id"] for p in products}
+    live = {p["id"] for p in products} | set(offered or ())   # still in a feed but left out by the file budget: not gone
     for pid, snap in last_seen_snapshot.items():
         if pid not in live and pid not in gone:
             gone[pid] = dict(snap, day=DAY)

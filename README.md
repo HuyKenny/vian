@@ -9,7 +9,8 @@ with a width filter in centimetres ("does it fit?") and variants of one model on
 - `scripts/landings.py` — long-tail pages: category × colour / material / style / size / width / price
 - `scripts/build.py` + `render.py` + `texts.py` — plain-Python static site generator → `dist/`
 - `scripts/deploy.py` — Cloudflare Workers **static assets only** (no Worker script, nothing billed per request);
-  product pages are split into shard Workers when one Worker would exceed 100 000 files
+  product pages (and /data/) are packed into the existing shard Workers; Workers Free = 20 000 files per Worker, so build.py
+  keeps the catalogue inside a file budget (products per category, pagination depth, stubs only for URLs with Google impressions)
 - `.github/workflows/build.yml` — nightly build in GitHub Actions (01:00 CET)
 
 ## Secrets
