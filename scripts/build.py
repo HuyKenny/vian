@@ -99,6 +99,7 @@ FILE_LIMIT = int(os.environ.get("VIAN_FILE_LIMIT", "18500"))          # per Work
 MAIN_BUDGET = int(os.environ.get("VIAN_MAIN_BUDGET", "17800"))        # main Worker: every page except /produkt/ and /data/
 PRODUCT_BUDGET = int(os.environ.get("VIAN_PRODUCT_BUDGET", "90000"))  # product pages (shards also hold /data/ and the stubs)
 STUB_CAP = int(os.environ.get("VIAN_STUB_CAP", "4000"))               # dead product URLs that still get a file (GSC / 404 hits)
+LEGACY_CAP = int(os.environ.get("VIAN_LEGACY_CAP", "3000"))           # + data/gone-legacy.tsv (404 map 22. 12.), on top of STUB_CAP
 KEEP_FILE = APP / "data/keep-urls.txt"   # product slugs with Google impressions or 404 hits, most valuable first (scripts/keep_urls.py)
 
 
@@ -481,7 +482,7 @@ def main():
                                    '<p><a class="btn" href="/kategorie/">Všechny kategorie</a></p><div id="nf-sugg" class="nf-sugg" hidden></div></div><img src="/img/ic/kreslo.webp" alt="" width="192" height="192"></div>', noindex=True))
     write_search(out, products, by_room, by_cat, brand_pages, brand_name, landings)
     stubs = redirect_stubs(out, S, keep_slugs, known_cat, gone)
-    log(f"redirect stubs: {stubs} product URLs with Google impressions / 404 hits that are not built -> their category (cap {STUB_CAP})")
+    log(f"redirect stubs: {stubs} product URLs with Google impressions / 404 hits that are not built -> their category (cap {STUB_CAP} + {LEGACY_CAP} from the 404 map)")
     out.write("_redirects", redirects_file(out.seen, S.superseded))
 
     # ---------------- sitemaps, robots, headers
@@ -579,20 +580,29 @@ def redirect_stubs(out, S, keep_slugs, known_cat, gone):
     cats = {r[0]: r[1] for r in rows if len(r) >= 2}
     cats.update(known_cat)
     gone_by_slug = {g["slug"]: g for g in gone.values()}
-    n = 0
-    for slug in keep_slugs:
+    def stub(slug):
         path = f"/produkt/{slug}/"
-        if n >= STUB_CAP:
-            break
         if path in out.seen or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,200}", slug):
-            continue
+            return 0
         if slug in gone_by_slug:
             out.page(path, gone_page(S, gone_by_slug[slug]), None, index=False)
         else:
             out.seen.add(path)
             out.write(path + "index.html", redirect_stub(*stub_target(cats.get(slug, ""), slug, out.seen)))
-        n += 1
-    return n
+        return 1
+    n = 0
+    for slug in keep_slugs:
+        if n >= STUB_CAP:
+            break
+        n += stub(slug)
+    # the old URLs of the 404 map (22. 12. 2026) sit at the end of keep-urls.txt, after ~9 000 slugs with impressions, so
+    # STUB_CAP never reached them (23. 12.: 2 776 of 2 808 answered 404). Own budget: every one gets its redirect page.
+    legacy_n = 0
+    for r in rows:
+        if legacy_n >= LEGACY_CAP:
+            break
+        legacy_n += stub(r[0])
+    return n + legacy_n
 
 
 def unlink_missing(seen):
