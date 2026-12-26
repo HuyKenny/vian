@@ -1,5 +1,37 @@
 [
  {
+  "slug": "jak-vycistit-pracku",
+  "h1": "Jak vyčistit pračku: buben, těsnění, filtr a zápach",
+  "title": "Jak vyčistit pračku a zbavit ji zápachu krok za krokem",
+  "date": "2026-12-26",
+  "related": [
+   "/pracky/",
+   "/susaky-na-pradlo/",
+   "/kose-na-pradlo/"
+  ],
+  "rules": {
+   "cat": [
+    "pracky"
+   ]
+  }
+ },
+ {
+  "slug": "jak-vycistit-koberec",
+  "h1": "Jak vyčistit koberec: ručně, sodou i od skvrn",
+  "title": "Jak vyčistit koberec doma: skvrny, vlna i vysoký vlas",
+  "date": "2026-12-26",
+  "related": [
+   "/koberce/",
+   "/vysavace/",
+   "/rohozky/"
+  ],
+  "rules": {
+   "cat": [
+    "koberce"
+   ]
+  }
+ },
+ {
   "slug": "kocici-toaleta-a-misky-v-byte",
   "h1": "Kočičí toaleta, misky a pelech v bytě: kam je dát a jak je schovat",
   "title": "Kočičí toaleta a misky v bytě: kam je schovat",
