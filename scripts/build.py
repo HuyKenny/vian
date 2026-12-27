@@ -31,6 +31,8 @@ import landings as LD  # noqa: E402
 import texts as TX  # noqa: E402
 import subcats as SC  # noqa: E402  (registers the subcategories in X.TREE / X.ICON)
 import studie as ST  # noqa: E402
+import floor_display as FD
+import flooring_calculator as FC
 import studie_data as SD  # noqa: E402
 
 APP = Path(__file__).resolve().parent.parent
@@ -179,7 +181,7 @@ def plan_listings(fixed, cats, others, budget):
 
 
 def pop_key(p):
-    return (-len(p["offers"]), -(1 if p["img"] else 0), -(1 if R.Site.discount(p) >= 10 else 0), -len(p.get("variants") or []), p["price"])
+    return (-len(p["offers"]), -(1 if p["img"] else 0), -(1 if R.Site.discount(p) >= 10 else 0), -len(p.get("variants") or []), FD.area(p), FD.display_price(p) or float("inf"))
 
 
 def facets(items, extra_cats=None, label="Upřesnit"):
@@ -211,7 +213,7 @@ def write_json(out, S, key, items):
     items = items[:JSON_ITEMS]
     bc = [b for b, _ in Counter(p["brand"] for p in items if p["brand"]).most_common(60)]
     bidx = {b: i for i, b in enumerate(bc)}
-    shops = {o["shop"] for p in items for o in p["offers"][:1]}
+    shops = {FD.best(p)["shop"] for p in items}
     out.write(f"data/l/{key}.json", json.dumps({"b": bc, "s": {sid: S.shop(sid)["name"] for sid in sorted(shops)}, "i": [S.item_json(p, bidx) for p in items]},
                                                ensure_ascii=False, separators=(",", ":")))
     return f"/data/l/{key}.json"
@@ -228,7 +230,8 @@ def paged(out, S, path, items, render, group="listings", index=True, per=None, c
 
 
 def price_stats(items):
-    ps = sorted(p["price"] for p in items)
+    mode = FD.mode_for(items)
+    ps = sorted(v for p in items if (v := FD.sort_price(p, mode)) is not None)
     if not ps:
         return 0, 0, 0
     return ps[0], int(statistics.median(ps)), ps[-1]
@@ -365,9 +368,9 @@ def main():
              + len(by_brand) // 2000 + 1)            # static, assets, /go/, guides, studies, home/static pages, 404, sitemaps
     cats_n = ([len(by_room[r]) for r in X.TOP if by_room.get(r) and r in S.nav_ok] + [len(by_cat[k]) for k in X.CATS if by_cat.get(k)]
               + [len(by_cat[k]) for k in SC.SUBCATS if k in S.cat_ok])
-    drop_order = ([("l", L["path"], L["n"]) for L in sorted(landings, key=lambda L: L["n"]) if not L["index"]]
+    drop_order = ([("l", L["path"], L["n"]) for L in sorted(landings, key=lambda L: L["n"]) if not L["index"] and not L.get("keep_url")]
                   + [("b", b, len(ps)) for b, ps in sorted(brand_pages.items(), key=lambda kv: len(kv[1])) if len(ps) < 12]
-                  + [("l", L["path"], L["n"]) for L in sorted(landings, key=lambda L: L["n"]) if L["index"]])
+                  + [("l", L["path"], L["n"]) for L in sorted(landings, key=lambda L: L["n"]) if L["index"] and not L.get("keep_url")])
     dropped_l, dropped_b = set(), set()
     while True:
         others_n = ([len(L["items"]) for L in landings if L["path"] not in dropped_l]
@@ -417,6 +420,8 @@ def main():
         paged(out, S, f"/{room}/", items, lambda: room_page(S, room, items, subs, j), "rooms", cap=PG_CAT)
     for k in X.CATS:
         ps = sorted(by_cat.get(k, []), key=pop_key)
+        if k == FD.VINYL:
+            ps.sort(key=lambda p: FD.display_price(p) is None)
         if not ps:
             continue
         j = write_json(out, S, k, ps)
@@ -431,6 +436,8 @@ def main():
     # ---------------- landings (facets, hubs, hand-written)
     for L in landings:
         ps = sorted(L["items"], key=pop_key)
+        if L.get("cat") == FD.VINYL:
+            ps.sort(key=lambda p: FD.display_price(p) is None)
         j = write_json(out, S, "x-" + L["slug"].replace("/", "-"), ps)
         paged(out, S, L["path"], ps, lambda: landing_page(S, L, ps, j), "landings", index=L["index"], cap=PG_OTHER)
 
@@ -638,13 +645,30 @@ def offer_rows(S, offers, best_price, label=None):
     return "".join(rows)
 
 
+def area_offer_rows(S, offers, exact=False):
+    # Sort known unit prices only; unknowns stay visible with merchant CTA.
+    offers = sorted(offers, key=lambda o: (FD.unit(o) is None, FD.unit(o) or 0, o["shop"]))
+    comparable = exact and FD.comparable(offers)
+    low = FD.unit(offers[0]) if comparable else None
+    rows = []
+    for i, o in enumerate(offers):
+        m = S.shop(o["shop"])
+        val = FD.unit(o)
+        diff = (f'<small>o {FD.per_m2(round(val-low, 2))} dráž</small>' if val > low else '<small>nejnižší doložená cena za m²</small>') if comparable else ""
+        rows.append(f'<li class="ticket"><span class="stripe" style="background:{m["color"]}"></span>'
+                    f'<span class="sname">{R.shop_logo(m)}<span class="stxt"><b>{E(m["name"])}</b>{diff}</span></span>'
+                    f'<span class="tprice">{E(FD.label(o))}</span><a class="btn btn--g" href="{E(o["go"])}" {S.go_attrs(o["shop"])}>Do obchodu</a></li>')
+    return '<ul class="offers">' + "".join(rows) + "</ul>"
+
+
 def product_page(S, p):
     k = p["cat"]
     if p.get("sub") in S.cat_ok:
         k = p["sub"]
     n = len(p["offers"])
     var = p.get("variants") or []
-    best = p["offers"][0]
+    is_area = FD.area(p)
+    best = FD.best(p)
     bs = S.shop(best["shop"])
     code = re.sub(r"\D", "", p["ean"])[-4:] or p["slug"][-4:]
     uniq = f" (kód {code})" if p.get("dup") else ""
@@ -654,6 +678,9 @@ def product_page(S, p):
     sl = X.size_label(p["dims"])
     desc = (f"{p['name']}: {'od ' + R.kc(p['price']) + ' v ' + str(n) + ' obchodech' if n > 1 else 'cena ' + R.kc(p['price']) + ' v obchodě ' + bs['name']}"
             f"{', rozměry ' + sl if sl else ''}{', ' + str(len(var)) + ' variant' if len(var) > 1 else ''}. Porovnejte nabídky a kupte přímo v e‑shopu.")
+    if is_area:
+        val = FD.display_price(p)
+        desc = f"{p['name']}: " + (f"z doložených cen od {FD.per_m2(val)}. " if val is not None else "Jednotku ceny ověřte v obchodě. ") + "Nabídky, varianty a parametry výrobku."
     imgs = [p["img"]] + p["imgs"] if p["img"] else p["imgs"]
     imgs = [u for u in imgs if u][:7]
     orig_imgs = imgs      # structured data, og:image and the image sitemap name the shop's own full-size pictures
@@ -688,8 +715,22 @@ def product_page(S, p):
     bestbox = (f'<div class="best"><div class="best__top">{S.tag(p["price"], "od" if (n > 1 or len(var) > 1) else "", big=True, was=best.get("was") or 0)}<div class="best__who">{who}</div>'
                f'<a class="btn btn--lg btn--cta" href="{E(best["go"])}" {S.go_attrs(best["shop"])}>Do obchodu</a></div>{low}</div>')
 
+    floorcalc = ""
+    if is_area:
+        val = FD.display_price(p)
+        price_tag = f'<span class="ptag ptag--xl"><small>od · doložená jednotka</small><b>{FD.per_m2(val)}</b></span>' if val is not None else '<span class="ptag ptag--xl"><small>Jednotka ceny neověřena</small></span>'
+        who = f'Nabídka: {E(bs["name"])}' + (" · více variant" if len(var) > 1 else "")
+        bestbox = (f'<div class="best"><div class="best__top">{price_tag}<div class="best__who">{who}</div>'
+                   f'<a class="btn btn--lg btn--cta" href="{E(best["go"])}" {S.go_attrs(best["shop"])}>Do obchodu</a></div>'
+                   '<p>Porovnáváme jen ceny s doloženou jednotkou. Cena balení, doprava a dostupnost se mohou v obchodě změnit.</p></div>')
+        if p["cat"] == FD.VINYL:
+            # One offer, one variant; never copy carton quantity or price from another shop/variant.
+            if not var and FD.unit(best) is not None and best.get("pack_m2"):
+                floorcalc = f'<p class="muted">Výpočet pro nabídku {E(bs["name"])}.</p>' + FC.render(best["pack_m2"], best.get("carton_price_czk"))
+            else:
+                floorcalc = FC.render()
     fit = ""
-    if p["wmin"]:
+    if p["wmin"] and not is_area:
         fit = (f'<div class="fitbox" data-w="{p["wmin"]:g}"><label for="fitw">{R.RULER_ICON}<b>Vejde se?</b> Máte místo široké</label>'
                f'<input id="fitw" type="number" min="10" max="900" inputmode="numeric" placeholder="např. {int(p["wmin"] + 20)}"><span>cm</span><output id="fitout" aria-live="polite"></output></div>')
     dimfig = R.dims_svg(p["dims"])
@@ -709,6 +750,15 @@ def product_page(S, p):
     else:
         offers_html = f'<h2 id="nabidky">{"Ceny v obchodech" if n > 1 else "Kde koupit"}</h2><ul class="offers">{offer_rows(S, p["offers"], p["price"])}</ul>'
 
+    if is_area:
+        offers_html = '<h2 id="nabidky">Nabídky a ceny za m²</h2>'
+        if var:
+            for v in var[:80]:
+                offers_html += f'<h3>{E(v["label"])}</h3>' + area_offer_rows(S, v["offers"], bool(v.get("ean")))
+            if len(var) > 80:
+                offers_html += '<p>Další varianty ověřte u prodejce.</p>'
+        else:
+            offers_html += area_offer_rows(S, p["offers"], bool(p.get("ean")))
     spec = [("Značka", E(p["brand"]) if p["brand"] else "neuvedena"), ("Kategorie", f'<a href="/{k}/">{E(cat_name(k))}</a>')]
     if sl:
         spec.append(("Rozměry", E(sl)))
@@ -729,12 +779,12 @@ def product_page(S, p):
     desc_html = ""
     if len(p["desc"]) > 40:
         desc_html = f'<h2>Popis</h2><div class="desc clamp" id="desc">{E(p["desc"])}</div><button class="more" type="button" data-more="desc">Celý popis</button><p class="disc">Popis převzatý od obchodu.</p>'
-    hist = R.svg_history(p["hist"], DAY)
+    hist = "" if is_area else R.svg_history(p["hist"], DAY)
     hist_html = f"<h2>Vývoj ceny</h2>{hist}<p class=\"disc\">Nejnižší cena napříč obchody, jak jsme ji zaznamenali my.</p>" if hist else ""
 
     sim = [q for q in S.ctx["by_cat"].get(k, []) if q is not p and q["page"] and q["nkey"] != p["nkey"]][:600]
     st = set(p["styles"]) | set(p["mats"][:1])
-    sim = sorted(sim, key=lambda q: (abs(q["price"] - p["price"]) / max(p["price"], 1) - 0.25 * len(st & (set(q["styles"]) | set(q["mats"][:1]))) - 0.1 * len(q["offers"])))[:8]
+    sim = sorted(sim, key=lambda q: ((0 if is_area else abs(q["price"] - p["price"]) / max(p["price"], 1)) - 0.25 * len(st & (set(q["styles"]) | set(q["mats"][:1]))) - 0.1 * len(q["offers"])))[:8]
     sim_html = f'<section class="sec"><div class="sec__h"><h2>Podobné kusy</h2><a href="/{k}/">Celá kategorie →</a></div>{S.grid(sim)}</section>' if sim else ""
 
     ld = {"@context": "https://schema.org", "@type": "Product", "name": p["name"], "image": orig_imgs[:3] or None, "url": S.url(f"/produkt/{p['slug']}/"),
@@ -756,21 +806,32 @@ def product_page(S, p):
         if p["dims"].get("d"):
             ld["depth"] = {"@type": "QuantitativeValue", "value": p["dims"]["d"], "unitCode": "CMT"}
     ld = {k2: v for k2, v in ld.items() if v}
+    if is_area:
+        cartons = p["offers"] if not var else []
+        if (cartons and p.get("ean") and all(o.get("carton_price_czk") and o.get("pack_m2") for o in cartons)
+                and len({o["pack_m2"] for o in cartons}) == 1):
+            # Schema describes the actual purchasable package, never a derived m² price.
+            ld["offers"] = {"@type": "AggregateOffer", "priceCurrency": "CZK", "lowPrice": min(o["carton_price_czk"] for o in cartons),
+                            "highPrice": max(o["carton_price_czk"] for o in cartons), "offerCount": len(cartons)}
+        else:
+            # No eligible purchasing price for rich results; omit misleading Product offer markup.
+            ld = None
 
     sizes_html = f'<p class="dimline">{R.RULER_ICON}<span>{E(sl)}</span></p>' if sl else ""
-    body = (f'<div class="prod">{gal}<div class="prod__info"><h1>{E(p["name"])}</h1><div class="meta">{"".join(meta)}</div>{sizes_html}{bestbox}{fit}{offers_html}</div></div>'
+    body = (f'<div class="prod">{gal}<div class="prod__info"><h1>{E(p["name"])}</h1><div class="meta">{"".join(meta)}</div>{sizes_html}{bestbox}{fit}{floorcalc}{offers_html}</div></div>'
             f'<div class="prod__more"><div>{dimfig}{spec_html}</div><div>{desc_html}{hist_html}</div></div>{sim_html}')
     cr = crumbs_for(k) + [(R.shorten(p["name"], 60), f"/produkt/{p['slug']}/")]
-    return S.layout(f"/produkt/{p['slug']}/", title, desc, body, crumbs=cr, jsonld=[ld], preload_img=imgs[0] if imgs else None,
+    return S.layout(f"/produkt/{p['slug']}/", title, desc, body, crumbs=cr, jsonld=[ld] if ld else [], preload_img=imgs[0] if imgs else None,
                     og_img=orig_imgs[0] if orig_imgs else None, noindex=not p["index"])
 
 
 def gone_page(S, g):
     k = g["cat"] if g["cat"] in X.TREE else "sedacky"
     sim = sorted([q for q in S.ctx["by_cat"].get(k, []) if q["page"]], key=lambda q: abs(q["price"] - g["price"]))[:8]
+    past = f'Naposledy stál {R.kc(g["price"])}. ' if not FD.area(g) else ""
     body = (f'<div class="prod"><div class="gal"><div class="gal__main"><img src="{E(R.img_url(g["img"], "main") or "/img/ui/placeholder.svg")}" alt="{E(g["name"])}" width="640" height="640"></div></div>'
             f'<div class="prod__info"><h1>{E(g["name"])}</h1><div class="gone"><b>Momentálně nedostupné.</b> Žádný ze sledovaných obchodů teď tenhle kus nemá v nabídce. '
-            f'Naposledy stál {R.kc(g["price"])}. Podívejte se na podobné níže, nebo se vraťte později.</div>'
+            f'{past}Podívejte se na podobné níže, nebo se vraťte později.</div>'
             f'<p><a class="btn" href="/{k}/">{E(cat_name(k))}</a></p></div></div>'
             f'<section class="sec"><h2>Podobné kusy skladem</h2>{S.grid(sim)}</section>')
     return S.layout(f"/produkt/{g['slug']}/", f"{g['name']} – momentálně nedostupné" + SUFFIX, f"{g['name']} teď není v nabídce. Podobné kusy a jejich ceny.",
@@ -797,7 +858,8 @@ def listing_body(S, path, h1, lead, items, jsn, icon, texts_key=None, extra_ld=N
     if t and t.get("faq"):
         qa = t["faq"]
     faq_html, faq_ld = S.faq(qa)
-    body = band + f'<div class="wrap">{S.listing(items, jsn, facets=facets(items, cats, links_label))}' + \
+    calc = FC.render() if path == "/vinylove-podlahy/" and (not S.pg or S.pg[1] == 1) else ""
+    body = band + f'<div class="wrap">{calc}{S.listing(items, jsn, facets=facets(items, cats, links_label))}' + \
         (f'<div class="prose">{prose}</div><!--/prose-->' if prose else "") + faq_html + "</div>"
     return body, [faq_ld] + (extra_ld or [])
 
@@ -810,6 +872,9 @@ def room_page(S, room, items, subs, jsn):
     desc = f"{h1}: {blurb.lower()}. {about(n)} kusů z českých e‑shopů na jednom místě ✓ ceny od {R.kc(lo)} ✓ ceny ověřujeme každou noc."
     tiles = S.tiles([(k, cat_name(k), len(ps)) for k, ps in sorted(subs, key=lambda x: -len(x[1]))])
     lead = f"{blurb}. {n} {R.plural(n, 'kus', 'kusy', 'kusů')} z {len({o['shop'] for p in items for o in p['offers']})} obchodů, ceny od {R.kc(lo)}. {fresh()}"
+    if FD.mode_for(items) != "czk":
+        desc = f"{h1}: {about(n)} produktů z českých e-shopů. Jednotkové ceny podlah jsou označené samostatně."
+        lead = f"{blurb}. {n} produktů. Srovnejte nabídky s ohledem na jednotku ceny."
     body, lds = listing_body(S, f"/{room}/", E(h1), lead, items, jsn, X.ICON[room], texts_key=f"room:{room}", extra=tiles)
     return S.layout(f"/{room}/", title, desc, body, crumbs=[HOME, (name, f"/{room}/")], jsonld=lds, full=True)
 
@@ -855,8 +920,19 @@ def category_page(S, k, items, jsn):
     else:
         sibs = [(c, cat_name(c), len(S.ctx["by_cat"][c])) for c in X.CATS if X.CATS[c][1] == room and c != k and c in S.cat_ok]
     lead = f"{n} {R.plural(n, 'kus', 'kusy', 'kusů')} skladem, ceny od {R.kc(lo)} do {R.kc(hi)}. Polovina stojí méně než {R.kc(med)}. {fresh()}"
+    if FD.mode_for(items) == "mixed":
+        title = f"{h1} – srovnání nabídek" + SUFFIX
+        desc = f"{h1}: {n} produktů z českých obchodů; ceny podložek za m² uvádíme samostatně."
+        lead = f"{n} produktů. Srovnejte ceny podle uvedené jednotky. {fresh()}"
+    if k == FD.VINYL or FD.mode_for(items) == "m2":
+        title = f"{h1} – srovnání cen za m²" + SUFFIX
+        desc = f"{h1}: {n} nabídek z českých obchodů, srovnání doložených cen za m², filtry a výběr podle parametrů."
+        lead = f"{n} produktů. Srovnáváme doložené ceny za m². {fresh()}"
+    extra = S.tiles(sibs)
+    if k == FD.VINYL and "podlahove-listy" in S.cat_ok:
+        extra += '<p><a class="lnk" href="/podlahove-listy/">Samostatné podložky, lišty a profily →</a></p>'
     body, lds = listing_body(S, f"/{k}/", E(h1), lead, items, jsn, X.ICON[k], texts_key=f"cat:{k}", links=[], links_label="Upřesnit",
-                             extra=S.tiles(sibs))
+                             extra=extra)
     return S.layout(f"/{k}/", title, desc, body, crumbs=crumbs_for(k), jsonld=lds, full=True)
 
 
@@ -870,6 +946,19 @@ def landing_page(S, L, items, jsn):
         title = f"{h1} – ceny od {R.kc(lo)}" + SUFFIX
     desc = L.get("desc") or f"{h1}: {n} {R.plural(n, 'kus', 'kusy', 'kusů')} z {shops} českých e‑shopů, ceny od {R.kc(lo)}. Porovnejte rozměry, varianty a ceny."
     lead = L.get("lead") or f"{n} {R.plural(n, 'kus', 'kusy', 'kusů')} z {shops} {R.plural(shops, 'obchodu', 'obchodů', 'obchodů')}, ceny od {R.kc(lo)} do {R.kc(hi)}."
+    if FD.mode_for(items) == "mixed":
+        if not L.get("title"):
+            title = f"{h1} – srovnání nabídek" + SUFFIX
+        if not L.get("desc"):
+            desc = f"{h1}: {n} produktů v českých obchodech."
+        if not L.get("lead"):
+            lead = f"{n} produktů. Jednotkové ceny uvádíme samostatně."
+    if L.get("cat") == FD.VINYL or FD.mode_for(items) == "m2":
+        title = f"{h1} – srovnání cen za m²" + SUFFIX if "Kč/m²" not in h1 else h1 + SUFFIX
+        desc = f"{h1}: {n} produktů v českých obchodech. Porovnáváme doloženou cenu za m² a výběr podle parametrů."
+        lead = f"{n} produktů. Cena za m² pouze tam, kde ji máme doloženou."
+        if not n:
+            lead = "Zatím zde nemáme nabídku s doloženou jednotkovou cenou v tomto limitu. Prohlédněte si celou kategorii."
     par = L["parent"]
     sibs = [x for x in S.kids.get(par, []) if x[0] != path] if par else []
     chips = sorted(sibs, key=lambda x: -x[2])[:40]
@@ -893,6 +982,8 @@ def brand_page(S, b, items, jsn):
     cats = Counter(p["cat"] for p in items).most_common(8)
     title = f"{name} – nábytek a doplňky, srovnání cen" + SUFFIX
     desc = f"{name}: {len(items)} {R.plural(len(items), 'kus', 'kusy', 'kusů')} v českých e‑shopech, ceny od {R.kc(lo)}. Porovnejte ceny a rozměry."
+    if FD.mode_for(items) != "czk":
+        desc = f"{name}: {len(items)} produktů v českých e-shopech. Jednotkové ceny jsou označené samostatně."
     lead = f"{len(items)} {R.plural(len(items), 'kus', 'kusy', 'kusů')} značky {E(name)}, nejčastěji " + ", ".join(cat_name(c).lower() for c, _ in cats[:3]) + "."
     links = [(f"/{c}/", cat_name(c), n) for c, n in cats]
     body, lds = listing_body(S, f"/znacky/{b}/", E(name), lead, items, jsn, None, texts_key=f"brand:{b}", links=links, links_label="Kategorie")
@@ -1009,7 +1100,7 @@ def shop_page(S, s, items, jsn):
     n = len(items)
     cats = Counter(p["cat"] for p in items)
     tiles = S.tiles([(k, cat_name(k), c) for k, c in cats.most_common(14) if k in S.cat_ok])
-    multi = [p for p in items if len(p["offers"]) > 1]
+    multi = [p for p in items if len(p["offers"]) > 1 and not FD.area(p)]
     best = sum(1 for p in multi if p["offers"][0]["shop"] == sid)
     cmp_txt = (f" {len(multi)} {R.plural(len(multi), 'kus nabízí', 'kusy nabízejí', 'kusů nabízí')} i jiné obchody, u {best} z nich je {E(name)} nejlevnější."
                if multi else "")
@@ -1023,6 +1114,9 @@ def shop_page(S, s, items, jsn):
     h1 = f"{name} {word}"
     title = f"{h1} – nabídka a srovnání cen" + SUFFIX
     desc = f"{name}: {n} {R.plural(n, 'kus', 'kusy', 'kusů')} nábytku a doplňků, ceny od {R.kc(lo)}. Porovnejte s dalšími českými e‑shopy na jednom místě."
+    if FD.mode_for(items) != "czk":
+        lead = f"{n} produktů z e-shopu {E(s['domain'])}. {cmp_txt}"
+        desc = f"{name}: {n} produktů, srovnání nabídek českých obchodů s ohledem na jednotku ceny."
     head = f'<div class="shophead" style="--c:{s.get("color", "#888")}">{R.shop_logo(S.shop(sid), big=True)}</div>' if s.get("logo") else ""
     body, lds = listing_body(S, f"/obchody/{sid}/", E(h1), lead, items, jsn, None, texts_key=f"shop:{sid}", extra=head + tiles)
     return S.layout(f"/obchody/{sid}/", title, desc, body, crumbs=[HOME, ("Obchody", "/obchody/"), (name, f"/obchody/{sid}/")], jsonld=lds, full=True)
@@ -1196,7 +1290,7 @@ def write_search(out, products, by_room, by_cat, brands, brand_name, landings=()
     for p in products:
         if not p["page"]:
             continue
-        row = [p["name"], p["slug"], p["price"], len(p["offers"]), R.img_url(p["img"])]
+        row = [p["name"], p["slug"], FD.display_price(p), len(p["offers"]), R.img_url(p["img"]), "m2" if FD.area(p) else "czk"]
         keys = {w[:2] for w in re.findall(r"[a-z0-9]+", X.slugify(p["name"]).replace("-", " ")) if len(w) >= 2}
         for k in keys:
             buckets[k].append(row)

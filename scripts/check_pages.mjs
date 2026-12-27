@@ -3,13 +3,13 @@
 // fails on horizontal scrolling (any element wider than the viewport) and saves screenshots as a build artifact.
 //   CHROME_PATH=/usr/bin/google-chrome node scripts/check_pages.mjs http://localhost:8765 /tmp/shots
 import puppeteer from "puppeteer-core";
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 
 const [base, outDir] = [process.argv[2] || "http://localhost:8765", process.argv[3] || "/tmp/shots"];
 mkdirSync(outDir, { recursive: true });
 const sm = readFileSync("dist/sitemap-products-1.xml", "utf8").match(/<loc>[^<]+<\/loc>/g) || [];
 const products = sm.slice(0, 3).map((l) => new URL(l.slice(5, -6)).pathname);
-const reported = [];   // pages reported by the owner go here
+const reported = ["/vinylove-podlahy/", "/vinylova-podlaha-click/", "/vinylova-podlaha-lepena/", "/vinylove-podlahy/do-1000-kc/", "/vinylove-podlahy/do-2000-kc/"].filter(p => existsSync("dist" + p + "index.html"));
 const pages = [...reported, "/", "/obyvaci-pokoj/", "/rohove-sedacky/", "/postele/", "/postele/160x200/", "/koberce/", "/slevy/", "/kategorie/", "/znacky/", "/obchody/", "/jak-srovnavame/", "/kontakt/", "/ochrana-osobnich-udaju/", "/hledat/?q=postel", ...products];
 const widths = [360, 390, 820, 1366];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", args: ["--no-sandbox", "--disable-gpu", "--hide-scrollbars"] });
@@ -39,6 +39,20 @@ for (const w of widths) {
       return bad;
     });
     if (over.length) problems.push({ w, p, issue: over.join(" | ") });
+    if (p === "/vinylove-podlahy/") {
+      const result = await page.evaluate(() => {
+        const calc = document.querySelector("[data-flooring-calculator]");
+        const form = calc && calc.querySelector("form");
+        if (!form || form.hidden) return "calculator unavailable";
+        form.elements.area.value = "20";
+        form.elements.reserve.value = "10";
+        form.requestSubmit();
+        const text = form.querySelector("output").textContent;
+        const unit = document.querySelector("#plist").dataset.priceMode;
+        return /22\s*m²/.test(text) && unit === "m2" ? "" : ("calculator/unit pricing: " + text + " / " + unit);
+      });
+      if (result) problems.push({ w, p, issue: result });
+    }
     if (w === 390 || w === 1366) await page.screenshot({ path: `${outDir}/${w}${p.replace(/[^a-z0-9]+/gi, "_") || "_home"}.png` });
   }
 }

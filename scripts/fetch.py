@@ -27,6 +27,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 import html
+from flooring import extract_price_basis
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from xml.etree import ElementTree as ET
 
@@ -62,7 +63,7 @@ def mask_feed_urls():
 
 
 def price_of(s):
-    s = (s or "").strip()
+    s = re.sub(r"\s*(?:/|za)\s*(?:m\s*[2²]|sqm|m\^2|balení|karton(?:u)?)\s*$", "", (s or "").strip(), flags=re.I)
     cur = (re.findall(r"[A-Za-z]{3}", s) or [""])[0].upper()
     n = re.sub(r"[^\d,.]", "", s)
     if "," in n and "." in n:
@@ -105,6 +106,13 @@ def cj_gql(query):
             wait = (30 if "403" in str(e) else 6) * (attempt + 1)
             log(f"  CJ retry {attempt + 1} in {wait}s: {type(e).__name__}")
             time.sleep(wait)
+
+
+def flooring_meta(price, title, description, path, fields=None, params=None):
+    # Limit the more expensive extraction to candidate floor offers.
+    if re.search(r"vinyl|podlah|\bspc\b|\blvt\b", (title or "") + " " + (path or ""), re.I):
+        return extract_price_basis(price, title, description, fields, params)
+    return {}
 
 
 def cj_offers(shop):
@@ -182,7 +190,8 @@ def cj_offers(shop):
                "b": p.get("brand") or "", "ean": p.get("gtin") or "", "mpn": p.get("mpn") or "",
                "img": p.get("imageLink") or "", "imgs": (p.get("additionalImageLink") or [])[:5],
                "p": sale if 0 < sale < price else price, "was": price if 0 < sale < price else 0,
-               "url": p.get("link") or "", "go": go, "cat": path, "col": p.get("color") or ""}
+               "url": p.get("link") or "", "go": go, "cat": path, "col": p.get("color") or "",
+               **flooring_meta(sale if 0 < sale < price else price, p["title"], p.get("description"), path)}
 
 
 # ---------------------------------------------------------------- XML feeds (Heureka SHOPITEM / Google RSS)
@@ -246,7 +255,8 @@ def xml_offers(shop, resp, link_of):
         yield {"id": pid, "g": d.get("ITEMGROUP_ID") or d.get("item_group_id") or "", "t": title,
                "d": re.sub(r"<[^>]+>", " ", html.unescape(desc or ""))[:1500], "b": brand or "", "ean": ean or "", "mpn": mpn,
                "img": img or "", "imgs": [i for i in imgs if i][:5], "p": price, "was": was, "url": plain, "go": go,
-               "cat": html.unescape(cat or ""), "col": pmap.get("barva") or d.get("color") or ""}
+               "cat": html.unescape(cat or ""), "col": pmap.get("barva") or d.get("color") or "",
+               **flooring_meta(price, title, desc, cat, d, params)}
 
 
 def open_url(url):

@@ -10,6 +10,7 @@
     return cache[u];
   }
   function kc(n) { return Math.round(n).toLocaleString("cs-CZ").replace(/\s/g, " ") + " Kč"; }
+  function priceLabel(n, mode) { return mode === "m2" ? (n == null ? "Jednotka ceny neověřena" : n.toLocaleString("cs-CZ", {maximumFractionDigits:2}) + " Kč/m²") : kc(n); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function fold(s) { return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
@@ -69,7 +70,7 @@
         if (ok) cats.push({ t: sug[i][1][0], u: sug[i][1][1], s: sug[i][1][2] });
       }
       searchProducts(q, 7).then(function (rows) {
-        hits = cats.concat(rows.map(function (r) { return { t: r[0], u: "/produkt/" + r[1] + "/", s: (r[3] > 1 ? "od " : "") + kc(r[2]), img: r[4] }; }));
+        hits = cats.concat(rows.map(function (r) { return { t: r[0], u: "/produkt/" + r[1] + "/", s: (r[5] === "m2" ? "" : r[3] > 1 ? "od " : "") + priceLabel(r[2],r[5]), img: r[4] }; }));
         hits.push({ t: "Hledat „" + q + "“ v celé nabídce", u: "/hledat/?q=" + encodeURIComponent(q), s: "" });
         sel = -1;
         sBox.innerHTML = hits.map(function (h, i) {
@@ -98,7 +99,7 @@
     if (sInput) sInput.value = q;
     if (q) searchProducts(q, 96).then(function (rows) {
       $("#sq").textContent = rows.length ? "Výsledky pro „" + q + "“" + (rows.length >= 96 ? " (prvních 96)" : ": " + rows.length) : "Pro „" + q + "“ jsme nic nenašli. Zkuste kratší slovo nebo značku.";
-      sres.innerHTML = rows.map(function (r) { return card([r[0], r[1], r[4], r[2], r[3], -1, [], [], [], 0, 0, 0, [], 0, "", []], []); }).join("");
+      sres.innerHTML = rows.map(function (r) { var it=[r[0], r[1], r[4], r[2], r[3], -1, [], [], [], 0, 0, 0, [], 0, "", []]; it[24]=r[5]; return card(it, []); }).join("");
     });
   }
 
@@ -117,9 +118,10 @@
     var go = it[16] ? esc(it[16]) : detail;
     var ga = it[16] ? ' rel="sponsored nofollow noopener" target="_blank" data-go="' + esc(it[17]) + '"' : "";
     var sname = it[17] && shops && shops[it[17]] ? shops[it[17]] : "";
-    var where = sname ? (it[4] > 1 ? "nejlevněji " : "") + esc(sname) : "";
+    var where = sname ? (it[4] > 1 && it[24] !== "m2" ? "nejlevněji " : "") + esc(sname) : "";
+    var tag = it[24] === "m2" ? (it[3] == null ? "<small>Jednotka ceny neověřena</small>" : "<small>od · doložená jednotka</small><b>" + esc(priceLabel(it[3],"m2")) + "</b>") : ((it[4] > 1 || nv > 1) ? "<small>od</small>" : "") + "<b>" + kc(it[3]) + "</b>";
     return '<li class="pc"><a class="pc__img" href="' + go + '"' + ga + ' tabindex="-1" aria-hidden="true"><img src="' + esc(it[2] || "/img/ui/placeholder.svg") + '" alt="" loading="lazy" referrerpolicy="no-referrer" width="400" height="300">' + sale + tape + "</a>" +
-      '<div class="pc__b">' + brand + '<h3><a href="' + go + '"' + ga + ">" + esc(it[0]) + "</a></h3>" + sw + '<div class="pc__f"><span class="ptag">' + ((it[4] > 1 || nv > 1) ? "<small>od</small>" : "") + "<b>" + kc(it[3]) + "</b></span>" +
+      '<div class="pc__b">' + brand + '<h3><a href="' + go + '"' + ga + ">" + esc(it[0]) + "</a></h3>" + sw + '<div class="pc__f"><span class="ptag">' + tag + "</span>" +
       '<span class="pc__n">' + meta + "</span></div>" +
       '<div class="pc__a"><span class="pc__w">' + where + '</span><a class="pc__d" href="' + detail + '">Detail</a></div></div></li>';
   }
@@ -127,7 +129,9 @@
   if (list && form) {
     var PER = +((document.getElementById("plist") || {}).dataset || {}).per || 30;
     var data = null, shown = PER, sortSel = $("#sort"), count = $("#count"), pager = $(".pager"), chipsBox = $("#factive"), shade = $(".fshade");
-    var RANGES = [["p", "Cena", "Kč"], ["w", "Šířka", "cm"], ["h", "Výška", "cm"], ["d", "Hloubka", "cm"]];
+    var mode = list.dataset.priceMode || "czk";
+    var comparablePrice = function(it) { return (mode === "m2") === (it[24] === "m2") && it[3] != null ? it[3] : null; };
+    var RANGES = [["p", mode === "m2" ? "Cena za m²" : "Cena", mode === "m2" ? "Kč/m²" : "Kč"], ["w", "Šířka", "cm"], ["h", "Výška", "cm"], ["d", "Hloubka", "cm"]];
     var LISTS = ["brand", "shop", "colors", "mats", "styles", "feats", "size", "shape", "seats", "fx"];
     var num = function (n) { var el = form.elements[n]; return el ? (+el.value || 0) : 0; };
     var active = function () {
@@ -153,7 +157,7 @@
         var items = d.i.filter(function (it) {
           if (f.multi && it[4] < 2) return false;
           if (f.sale && it[11] < 10) return false;
-          if (!inRange(it[3], f.pmin, f.pmax)) return false;
+          if (!inRange(comparablePrice(it), f.pmin, f.pmax)) return false;
           if ((f.wmin || f.wmax) && !it[9]) return false;          /* width unknown: hide it, we cannot promise it fits */
           if (f.wmax && it[9] > f.wmax) return false;              /* the narrowest variant must fit */
           if (f.wmin && it[10] < f.wmin) return false;
@@ -171,8 +175,7 @@
           return true;
         });
         var s = sortSel.value;
-        if (s === "price") items.sort(function (a, b) { return a[3] - b[3]; });
-        else if (s === "pricedesc") items.sort(function (a, b) { return b[3] - a[3]; });
+        if (s === "price" || s === "pricedesc") items.sort(function (a,b) { var x=comparablePrice(a), y=comparablePrice(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (s === "price" ? x-y : y-x); });
         else if (s === "sale") items.sort(function (a, b) { return b[11] - a[11]; });
         count.textContent = items.length;
         if (fcount) fcount.textContent = items.length + (items.length === 1 ? " kus" : items.length < 5 && items.length ? " kusy" : " kusů");
@@ -203,7 +206,7 @@
       RANGES.forEach(function (r) {
         var lo = f[r[0] + "min"], hi = f[r[0] + "max"];
         if (!lo && !hi) return;
-        var fmt = function (v) { return r[2] === "Kč" ? kc(v) : v + " cm"; };
+        var fmt = function (v) { return r[2] === "Kč" ? kc(v) : r[2] === "Kč/m²" ? priceLabel(v,"m2") : v + " cm"; };
         var t = r[1] + " " + (lo && hi ? fmt(lo).replace(" Kč", "") + "–" + fmt(hi) : lo ? "od " + fmt(lo) : "do " + fmt(hi));
         chips.push(['<button type="button" data-r="' + r[0] + '">' + esc(t) + " ✕</button>"]);
       });
