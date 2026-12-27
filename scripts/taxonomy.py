@@ -514,12 +514,12 @@ TITLE_RULES = [
     ("substraty-a-hnojiva", R(r"substrat|\bhnojiv|\bzemina|\bmulc|\bkura\b|\brasel|\bkeramzit|\bperlit|\bbiohum|aktivator\w* (kompost|pud)|vyziv\w* rostlin|\bosiv|\bsemen(a|ka)\b")),
     ("zavlazovani", R(r"\bzalevac|\bkonev|konve\b|zavlazov|kapkov\w* (zavlaz|hadic)|postrikov|zahradn\w* hadic|rozstrikov|\bhadic\w* (na|zahrad|navijak)|navijak na hadic|sud na (vodu|destov)|nadrz na destov")),
     ("zahradni-dekorace", R(r"zahradn\w* (dekorac|soch|trpasl|zapich|fontan|zrcadl|hodin|teplomer|vetrnik)|\btrpaslik|\bfontan|ptac\w* (budk|krmitk|napajedl)|\bkrmitk|\bbudka|\bvetrnik|zvonkohr")),
-    ("vinylove-podlahy", R(r"vinyl\w* (podlah|dilc|lamel|prkn|desk)|\bspc\b|\blvt\b|klikac\w* vinyl|lepen\w* vinyl|vinylov\w* (dlazb|dlaždic)|\bvinyl\b")),
+    ("vinylove-podlahy", R(r"vinyl\w* ((?:podlah(?!ov\w* (?:list|profil|podlozk|prislusenstv)))|dilc|lamel|prkn|desk)|\bspc\b|\blvt\b|klikac\w* vinyl|lepen\w* vinyl|vinylov\w* (dlazb|dlaždic)|\bvinyl\b")),
     ("laminatove-podlahy", R(r"laminat\w* (podlah|plovouc|lamel)|plovouc\w* podlah|\blaminat\b(?! ?(pracovn|desk|kuchyn))")),
     ("drevene-podlahy", R(r"dreven\w* podlah|dubov\w* (podlah|parket|prkn)|\bparket|masivn\w* podlah|vicevrstv\w* podlah|korkov\w* podlah|drevoplast")),
     ("pvc-a-linoleum", R(r"\bpvc podlah|podlahov\w* pvc|\blino\b|linole|\bpvc\b(?=.*(\d+ ?cm|\bm2|metraz|sire|role|sirk))|\bmarmoleum|\bvinylova podlah\w* v roli")),
     ("koberce-metraz", R(r"koberc\w* (v metrazi|metraz|na metry|z role|zatezov)|metrazov\w* koberc|zatezov\w* koberc|\bkobercov\w* (ctverc|dlazdic)|umel\w* trav")),
-    ("podlahove-listy", R(r"podlahov\w* (list|profil|soklov|podlozk)|soklov\w* list|prechodov\w* (list|profil)|\bpodlozk\w* (?:pod|pro|k) (?:(?:klikac|lepen|rigidn|plovouc|vinylov|laminatov)\w* )?(?:podlah|vinyl|laminat|plovouc|spc\b|lvt\b)|\b(?:list[ay]|profil\w*) (?:k|na|pro) (?:(?:vinylov|laminatov|plovouc|lepen)\w* )?(?:podlah|vinyl|laminat|spc\b|lvt\b)|\b(?:list[ay]|profil\w*) (?:z|ze) vinyl|ukoncovac\w* (list|profil)|kotvic\w* list|schodov\w* (hran|profil)")),
+    ("podlahove-listy", R(r"(?:\bvinyl\w* )?podlahov\w* (list|profil|soklov|podlozk)|soklov\w* list|prechodov\w* (list|profil)|\bpodlozk\w* (?:pod|pro|k) (?:(?:klikac|lepen|rigidn|plovouc|vinylov|laminatov)\w* )?(?:podlah|vinyl|laminat|plovouc|spc\b|lvt\b)|\b(?:list[ay]|profil\w*) (?:k|na|pro) (?:(?:vinylov|laminatov|plovouc|lepen)\w* )?(?:podlah|vinyl|laminat|spc\b|lvt\b)|\b(?:list[ay]|profil\w*) (?:z|ze) vinyl|ukoncovac\w* (list|profil)|kotvic\w* list|schodov\w* (hran|profil)")),
     ("kliky-a-kovani", R(r"\bklik[ayu]\b|klik\w* (na dvere|na okn|dverni|okenni|s rozet|se stit)|dvern\w* (kovani|klik|stit|rozet|zarazk)|okenn\w* klik|\bkovani\b|\brozet[ay]?\b|\bzaslepk|\bstit (k|na) klik|\bdverni madl|madl\w* na dvere|zarazk\w* (dveri|na dvere)")),
     ("nabytkove-uchytky", R(r"uchytk|nabytkov\w* (knopk|uchyt|kovani|nozk|kolecka)|\bknopk|nozk\w* (na|k|pro) nabytek|nabytkov\w* nozk")),
     ("zasuvky-a-vypinace", R(r"vypinac|vestavn\w* zasuvk|nabytkov\w* zasuvk|zasuvk\w* (do (stolu|desky|desk|nabytk|pracovni)|vysuvn|vestav|vyklopn)|zasuvkov\w* (blok|veze|vez|panel)|\busb zasuvk")),
@@ -811,7 +811,7 @@ FLOOR_ACCESSORY_LEAF = re.compile(
     r"listy (?:pro|k|na) (?:(?:lepen|vinylov|laminatov)\w* )?(?:podlah\w*|vinyl\w*|laminat\w*)|"
     r"ukoncovac\w* (?:listy|profily))\b", I)
 VINYL_PRODUCT_TITLE = re.compile(
-    r"\bvinyl\w* (?:podlah|dilc|lamel|prkn|desk|dlazb|dlazdic)|\b(?:klikac|lepen)\w* vinyl", I)
+    r"\bvinyl\w* (?:podlah(?!ov\w* (?:list|profil|podlozk|prislusenstv))|dilc|lamel|prkn|desk|dlazb|dlazdic)|\b(?:klikac|lepen)\w* vinyl", I)
 
 
 def floor_accessory_path(path):
