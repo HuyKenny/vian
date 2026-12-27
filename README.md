@@ -21,3 +21,20 @@ Keys live in GitHub Actions secrets; the build state is stored as an **encrypted
 Affiliate IDs inside product links (CJ website id) are public by nature.
 
 Python 3.11+, standard library only. Illustrations made in Canva; fonts Fraunces and Onest (SIL OFL, see `static/fonts/`).
+
+## Vinylové podlahy
+
+Raw `p` and the historic price series remain as received, but for vinyl and standalone flooring underlays
+only unit-labelled feed offers can contribute to the displayed starting price in Kč/m². Exact EAN groups
+compare known unit prices; offer metadata refreshed with daily prices takes precedence over frozen data.
+Unknown units are not ranked by price; different variants are displayed separately. Package size and
+actual package price are used only when both relate to the selected offer. Generic calculators only
+compute area plus reserve; no unverified pack or cost estimate. Mixed unit listings filter by ordinary
+CZK prices excluding area-priced offers. Historical vinyl budget URL thresholds now mean Kč/m².
+
+Regression tests (offline fixtures):
+
+```sh
+python3 -m unittest discover -s tests
+node --test tests/flooring_calculator.test.js
+```

@@ -11,6 +11,7 @@ import re
 from urllib.parse import quote
 
 import taxonomy as X
+import floor_display as FD
 
 E = html.escape
 PER_PAGE = 30          # Kenny 16. 11. 2026: 30 products per listing page, then a clear link to the next page
@@ -259,6 +260,8 @@ class Site:
 
     @staticmethod
     def discount(p):
+        if FD.area(p):
+            return 0  # legacy original-price basis may differ
         o = p["offers"][0]
         if o.get("was") and o["was"] > o["price"]:
             d = round((o["was"] - o["price"]) / o["was"] * 100)
@@ -290,12 +293,16 @@ class Site:
         meta = shops_in(n) + (f" · {nv} {plural(nv, 'varianta', 'varianty', 'variant')}" if nv > 1 else "")
         alt_u = next((img_url(u) for u in p.get("imgs") or [] if u and u != p["img"]), "")
         alt = f' data-alt="{E(alt_u)}"' if alt_u and p["img"] else ""
-        best = p["offers"][0]
+        best = FD.best(p)
+        price_tag = self.tag(p["price"], "od" if (n > 1 or nv > 1) else "")
+        if FD.area(p):
+            v = FD.display_price(p)
+            price_tag = '<span class="ptag"><small>od · doložená jednotka</small><b>' + FD.per_m2(v) + "</b></span>" if v is not None else '<span class="ptag"><small>Jednotka ceny neověřena</small></span>'
         go, ga = E(best["go"]), self.go_attrs(best["shop"])
-        where = ("nejlevněji " if n > 1 else "") + self.shop(best["shop"])["name"]
+        where = ("nejlevněji " if n > 1 and not FD.area(p) else "") + self.shop(best["shop"])["name"]
         return (f'<li class="pc"><a class="pc__img" href="{go}" {ga} tabindex="-1" aria-hidden="true"><img src="{img}" alt=""{load}{alt} referrerpolicy="no-referrer" width="400" height="300">{sale}{tape}</a>'
                 f'<div class="pc__b"><span class="pc__brand">{E(p["brand"])}</span><h3><a href="{go}" {ga}>{E(p["name"])}</a></h3>'
-                f'{swatches(p.get("colors")) or "<span class=sw></span>"}<div class="pc__f">{self.tag(p["price"], "od" if (n > 1 or nv > 1) else "")}<span class="pc__n">{meta}</span></div>'
+                f'{swatches(p.get("colors")) or "<span class=sw></span>"}<div class="pc__f">{price_tag}<span class="pc__n">{meta}</span></div>'
                 f'<div class="pc__a"><span class="pc__w">{E(where)}</span><a class="pc__d" href="{href}">Detail</a></div></div></li>')
 
     def item_json(self, p, bidx):
@@ -303,10 +310,11 @@ class Site:
         [name, slug, img, price, shops, brand#, colors, mats, styles, wmin, wmax, discount, shopids, variants, tape, feats,
          go (cheapest offer), its shop, height, depth, sizes, shapes, seats, category facets ["key:value"]]"""
         dm = p.get("dims") or {}
-        return [p["name"], p["slug"], img_url(p["img"]), p["price"], len(p["offers"]), bidx.get(p["brand"], -1), p["colors"], p["mats"], p["styles"],
+        best = FD.best(p)
+        return [p["name"], p["slug"], img_url(p["img"]), FD.display_price(p), len(p["offers"]), bidx.get(p["brand"], -1), p["colors"], p["mats"], p["styles"],
                 p["wmin"] or 0, p["wmax"] or 0, self.discount(p), [o["shop"] for o in p["offers"]], len(p.get("variants") or []), self.tape(p), p["feats"],
-                p["offers"][0]["go"], p["offers"][0]["shop"], dm.get("h") or 0, dm.get("d") or 0, p.get("sizes") or [], p.get("shape") or [], p.get("seats") or 0,
-                [f"{k}:{v}" for k, vs in (p.get("fx") or {}).items() for v in vs]]
+                best["go"], best["shop"], dm.get("h") or 0, dm.get("d") or 0, p.get("sizes") or [], p.get("shape") or [], p.get("seats") or 0,
+                [f"{k}:{v}" for k, vs in (p.get("fx") or {}).items() for v in vs], "m2" if FD.area(p) else "czk"]
 
     def grid(self, items, first_lazy=True, cls="grid"):
         return f'<ul class="{cls}">' + "".join(self.card(p, lazy=first_lazy or i > 3) for i, p in enumerate(items)) + "</ul>"
@@ -337,20 +345,25 @@ class Site:
                            "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": self.url(f'/produkt/{p["slug"]}/'), "name": p["name"]}
                                                for i, p in enumerate(chunk[:24], (cur - 1) * PER_PAGE)]} if chunk else None
         facets = facets or {}
-        filt = self.filters(items, facets)
+        mode = FD.mode_for(items)
+        if path.startswith("/vinylove-podlahy/"):
+            mode = "m2"
+        filt = self.filters(items, facets, mode)
         n = len(items)
         cats = facets.get("cats")
         refine = (f'<nav class="refine" aria-label="{E(facets.get("cats_label", "Upřesnit"))}"><span>{E(facets.get("cats_label", "Upřesnit"))}:</span>'
                   + "".join(f'<a href="{u}">{E(t)}</a>' for u, t, _ in cats[:40]) + "</nav>") if cats else ""
-        return (f'<div class="layout">{refine}{filt}<div class="factive" id="factive" hidden></div><div class="results"><div class="listhead"><p><b id="count">{n}</b> {plural(n, "kus", "kusy", "kusů")}</p>'
+        price_note = ('<p class="muted">Ceny podlah porovnáváme v Kč/m² jen tam, kde máme doloženou jednotku; ostatní zůstávají v nabídce bez přepočtu.</p>' if mode == "m2" else '<p class="muted">Řazení a filtr podle celkové ceny nezahrnují nabídky v Kč/m²; jejich jednotkové ceny najdete na kartách.</p>' if mode == "mixed" else "")
+        sale_option = "" if mode == "m2" else '<option value="sale">největší sleva</option>'
+        return (f'<div class="layout">{refine}{price_note}{filt}<div class="factive" id="factive" hidden></div><div class="results"><div class="listhead"><p><b id="count">{n}</b> {plural(n, "kus", "kusy", "kusů")}</p>'
                 f'<label class="sort">Řadit <select id="sort"><option value="pop">doporučené</option><option value="price"{" selected" if order == "price" else ""}>nejlevnější</option>'
-                f'<option value="pricedesc">nejdražší</option><option value="sale">největší sleva</option></select></label></div>'
-                f'<ul class="grid grid--list" id="plist" data-json="{json_url}" data-page="{cur}" data-per="{PER_PAGE}" data-order="{order}">{"".join(self.card(p, lazy=i > 3) for i, p in enumerate(chunk))}</ul>'
+                f'<option value="pricedesc">nejdražší</option>{sale_option}</select></label></div>'
+                f'<ul class="grid grid--list" id="plist" data-json="{json_url}" data-page="{cur}" data-per="{PER_PAGE}" data-order="{order}" data-price-mode="{mode}">{"".join(self.card(p, lazy=i > 3) for i, p in enumerate(chunk))}</ul>'
                 f'{pager_html(path, cur, pages, n, PER_PAGE) if path else ""}</div></div>')
 
     @staticmethod
-    def quick_caps(items):
-        ps = sorted(p["price"] for p in items)
+    def quick_caps(items, mode="czk"):
+        ps = sorted(v for p in items if (v := FD.sort_price(p, mode)) is not None)
         if not ps:
             return []
         steps = [500, 1000, 2000, 3000, 5000, 10000, 15000, 20000, 30000]
@@ -359,7 +372,7 @@ class Site:
         hi = next((s for s in steps if s >= med), steps[-1])
         return sorted({lo, hi})
 
-    def filters(self, items, facets):
+    def filters(self, items, facets, mode="czk"):
         """Favi-like filter bar: one <form>, every group a <details> pill whose popover holds the inputs; "Všechny filtry" turns
         the same form into a drawer with all groups open (also the mobile view). app.js filters the category JSON."""
         def pill(key, label, inner):
@@ -374,9 +387,11 @@ class Site:
             return '<div class="flinks">' + "".join(f'<label><input type="checkbox" name="{name}" value="{E(str(v))}"> {E(t)}<span class="count">{n}</span></label>' for v, t, n in vals) + "</div>"
 
         pills = []
-        caps = self.quick_caps(items)
-        quick = '<div class="fquick">' + "".join(f'<button type="button" data-pmax="{c}">do {kc(c)}</button>' for c in caps) + "</div>" if caps else ""
-        pills.append(pill("price", "Cena", rng("p", "Kč", 100, "Cena", show=False) + quick))
+        caps = self.quick_caps(items, mode)
+        label = "Cena za m²" if mode == "m2" else "Cena"
+        unit = "Kč/m²" if mode == "m2" else "Kč"
+        quick = '<div class="fquick">' + "".join(f'<button type="button" data-pmax="{c}">do {kc(c)}{"/m²" if mode == "m2" else ""}</button>' for c in caps) + "</div>" if caps else ""
+        pills.append(pill("price", label, rng("p", unit, 10 if mode == "m2" else 100, label, show=False) + quick))
         dims = ""
         if facets.get("width"):
             dims += '<p class="muted">Vejde se to? Změřte místo a zadejte rozměr v cm.</p>' + rng("w", "cm", 5, label="Šířka")
@@ -411,7 +426,7 @@ class Site:
         if brands:
             srch = '<input class="fsearch" type="search" placeholder="Hledat značku" aria-label="Hledat značku">' if len(brands) > 10 else ""
             pills.append(pill("brand", "Značka", srch + checks("brand", [(i, b, n) for i, b, n in brands])))
-        toggles = ('<label class="fbt"><input type="checkbox" name="sale" value="1"><span>Ve slevě</span></label>'
+        toggles = (('<label class="fbt"><input type="checkbox" name="sale" value="1"><span>Ve slevě</span></label>' if mode != "m2" else "") +
                    '<label class="fbt"><input type="checkbox" name="multi" value="1"><span>Ve více obchodech</span></label>')
         return ('<form class="filters" id="filters" aria-label="Filtry"><div class="fhead"><b>Všechny filtry</b><button class="fx" type="button" aria-label="Zavřít">✕</button></div>'
                 '<div class="fbar"><button class="fall" type="button"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 5h14M6 10h8M8 15h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Všechny filtry</button>'

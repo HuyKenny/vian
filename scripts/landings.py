@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import taxonomy as X
+import floor_display as FD
 
 APP = Path(__file__).resolve().parent.parent
 MIN_DEFAULT, INDEX_MIN_DEFAULT = 6, 12
@@ -95,8 +96,10 @@ def compile_rules(r):
             return False
         if offers and len(p["offers"]) < offers:
             return False
-        if price and ((price[0] is not None and p["price"] < price[0]) or (price[1] is not None and p["price"] > price[1])):
-            return False
+        if price:
+            v = FD.sort_price(p, "m2" if cats == (FD.VINYL,) else "czk")
+            if v is None or (price[0] is not None and v < price[0]) or (price[1] is not None and v > price[1]):
+                return False
         if brands and fold(p["brand"]) not in brands:
             return False
         for k, want in sets.items():
@@ -134,7 +137,10 @@ def nice_cap(n):
 
 def price_caps(items):
     """2-3 round price caps that split the category sensibly (do 5 000 Kč, do 10 000 Kč…)."""
-    ps = sorted(p["price"] for p in items)
+    mode = FD.mode_for(items)
+    ps = sorted(v for p in items if (v:=FD.sort_price(p, mode)) is not None)
+    if not ps:
+        return []
     steps = [300, 500, 1000, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 30000, 50000]
     out = []
     for q in (0.25, 0.5):
@@ -148,7 +154,7 @@ def price_caps(items):
 def generated_records(products, by_cat):
     recs = []
     for cat, items in by_cat.items():
-        if cat not in X.CATS or len(items) < MIN_DEFAULT:
+        if cat not in X.CATS or (len(items) < MIN_DEFAULT and cat != FD.VINYL):
             continue
         name = X.CATS[cat][0]
         noun = name.split(" a ")[0] if cat not in ("taburety-a-sedaci-vaky",) else "Taburety"
@@ -175,9 +181,11 @@ def generated_records(products, by_cat):
                 recs.append({**base, "slug": f"{cat}/{sz.replace('.', '-')}", "h1": f"{name} {sz.replace('x', '×').replace('.', ',')} cm", "group": f"{cat}-size",
                              "_pred": (lambda sz: lambda p: sz in p["sizes"])(sz), "facet": ("sizes", sz),
                              "title": f"{name} {sz.replace('x', '×').replace('.', ',')} – srovnání cen"})
-        for cap in price_caps(items):
-            recs.append({**base, "slug": f"{cat}/do-{cap}-kc", "h1": f"{name} do {nice_cap(cap)} Kč", "group": f"{cat}-cap",
-                         "_pred": (lambda cap: lambda p: p["price"] <= cap)(cap), "facet": ("price", cap)})
+        for cap in ([1000, 2000] if cat == FD.VINYL else price_caps(items) if FD.mode_for(items) != "m2" else []):
+            mode = "m2" if cat == FD.VINYL else "czk"
+            recs.append({**base, "slug": f"{cat}/do-{cap}-kc", "h1": f"{name} do {nice_cap(cap)} Kč" + ("/m²" if cat == FD.VINYL else ""), "group": f"{cat}-cap",
+                         "_pred": (lambda cap, mode: lambda p: (v := FD.sort_price(p, mode)) is not None and v <= cap)(cap, mode),
+                         "facet": ("price", cap), "keep_url": cat == FD.VINYL})
         # width caps for big furniture: "sedačka do 200 cm", "skříň 100 cm"
         if cat in ("sedacky", "rohove-sedacky", "pohovky", "satni-skrine", "komody", "jidelni-stoly", "psaci-stoly", "tv-stolky", "botniky", "koupelnove-skrinky"):
             widths = [p["wmin"] for p in items if p["wmin"]]
@@ -232,6 +240,11 @@ def plan(products, reserved=()):
     for p in products:
         by_cat[p["cat"]].append(p)
     recs = load_records() + generated_records(products, by_cat)
+    # These two existing landing URLs cover distinct installation intents; do not
+    # 404 them when the narrower catalogue temporarily falls below the usual minimum.
+    for r in recs:
+        if r["slug"] in ("vinylova-podlaha-click", "vinylova-podlaha-lepena") and by_cat.get(FD.VINYL):
+            r["keep_url"] = True
     late = ("kw2", "gap7")       # phrase pages last: they only add what the families do not cover; gap7 (round 7 facets) after kw2 so live kw2 URLs keep their products
     recs = [r for r in recs if r.get("group") not in late] + [r for g in late for r in recs if r.get("group") == g]
     seen_paths, groups, out, dropped = set(reserved), defaultdict(list), [], defaultdict(int)
@@ -252,28 +265,29 @@ def plan(products, reserved=()):
             pool = [p for c in cats for p in by_cat.get(c, [])] + [p for c in cats if c in X.ROOMS for k in X.CATS if X.CATS[k][1] == c for p in by_cat.get(k, [])] if cats else products
             items = [p for p in pool if pred(p)]
         items = [p for p in items if p.get("page", True)]
-        if len(items) < r.get("min", MIN_DEFAULT):
+        if len(items) < r.get("min", MIN_DEFAULT) and not r.get("keep_url"):
             dropped["too few"] += 1
             continue
-        if r.get("cat") and len(items) >= 0.95 * len(by_cat.get(r["cat"], [])):
+        if not r.get("keep_url") and r.get("cat") and len(items) >= 0.95 * len(by_cat.get(r["cat"], [])):
             dropped["same as the category"] += 1
             continue
         ids = {p["id"] for p in items}
         g = r.get("group") or r["slug"].split("/")[0]
-        if any(jaccard(ids, o) > 0.9 for o in groups[g]):
+        if not r.get("keep_url") and any(jaccard(ids, o) > 0.9 for o in groups[g]):
             dropped["duplicate of a sibling"] += 1
             continue
-        if r.get("dedupe_all") and any(0.85 <= len(ids) / max(1, len(o)) <= 1 / 0.85 and jaccard(ids, o) > 0.85 for o in all_sets):
+        if not r.get("keep_url") and r.get("dedupe_all") and any(0.85 <= len(ids) / max(1, len(o)) <= 1 / 0.85 and jaccard(ids, o) > 0.85 for o in all_sets):
             dropped["same products as an existing page"] += 1
             continue
         all_sets.append(ids)
         groups[g].append(ids)
         seen_paths.add(path)
-        prices = sorted(p["price"] for p in items)
+        mode = FD.mode_for(items)
+        prices = sorted(v for p in items if (v := FD.sort_price(p, mode)) is not None)
         out.append({"path": path, "slug": r["slug"].strip("/"), "h1": r["h1"], "title": r.get("title"), "lead": r.get("lead"), "desc": r.get("desc"), "items": items,
                     "parent": r.get("parent"), "hubs": r.get("hubs", []), "group": g, "cat": r.get("cat") or ((r.get("rules") or {}).get("cat") or [None])[0],
                     "home": r.get("home", False), "facet": r.get("facet"),
-                    "index": len(items) >= r.get("index_min", INDEX_MIN_DEFAULT), "lo": prices[0], "n": len(items)})
+                    "index": len(items) >= r.get("index_min", INDEX_MIN_DEFAULT) and (not r.get("keep_url") or (len(items) < 0.95 * len(by_cat[r["cat"]]) and not any(jaccard(ids, o) > 0.9 for o in groups[g][:-1]))), "lo": prices[0] if prices else 0, "n": len(items), "keep_url": r.get("keep_url", False)})
     return out, dict(dropped)
 
 
@@ -309,5 +323,5 @@ def guide_picks(products, g, limit=8):
     cats = set(rules.get("cat", []))
     pool = [p for p in products if p["cat"] in cats or X.TREE[p["cat"]][1] in cats] if cats else products
     items = [p for p in pool if pred(p) and p["img"] and p.get("page", True)]
-    items.sort(key=lambda p: (-len(p["offers"]), p["price"]))
+    items.sort(key=lambda p: (-len(p["offers"]), FD.area(p), FD.display_price(p) or float("inf")))
     return items[:limit]

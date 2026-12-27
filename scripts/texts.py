@@ -7,6 +7,7 @@ from pathlib import Path
 
 import render as R
 import taxonomy as X
+import floor_display as FD
 
 APP = Path(__file__).resolve().parent.parent
 _T = None
@@ -34,18 +35,21 @@ def generated(key, items, h1, S):
     if not items:
         return "", []
     E = R.E
-    ps = sorted(p["price"] for p in items)
-    lo, med, hi = ps[0], int(statistics.median(ps)), ps[-1]
+    mode = FD.mode_for(items)
+    ps = sorted(v for p in items if (v := FD.sort_price(p, mode)) is not None)
+    lo, med, hi = (ps[0], int(statistics.median(ps)), ps[-1]) if ps else (0,0,0)
     n = len(items)
     noun = low(h1)
     brands = [b for b, _ in Counter(p["brand"] for p in items if p["brand"]).most_common(6)]
     shops = Counter(o["shop"] for p in items for o in p["offers"])
-    multi = [p for p in items if len(p["offers"]) > 1]
+    multi = [p for p in items if len(p["offers"]) > 1 and not FD.area(p)]
     widths = sorted(p["wmin"] for p in items if p["wmin"])
     mats = Counter(m for p in items for m in p["mats"]).most_common(4)
     cols = Counter(c for p in items for c in p["colors"]).most_common(4)
     q = [(f"Kolik stojí {noun}?",
           f"Teď je v nabídce {n} {R.plural(n, 'kus', 'kusy', 'kusů')} od {R.kc(lo)} do {R.kc(hi)}. Polovina stojí méně než {R.kc(med)}.")]
+    if mode != "czk":
+        q = [("Jak porovnat ceny?", "Jednotkové ceny za m² uvádíme jen při doložené cenové jednotce; cena celého balení se může lišit. Ostatní nabídky ověřte v obchodě.")]
     if len(widths) >= max(6, n * 0.3):
         w_lo, w_med, w_hi = widths[0], widths[len(widths) // 2], widths[-1]
         q.append(("Jaké rozměry mají?",
@@ -68,4 +72,6 @@ def generated(key, items, h1, S):
     prose = (f"<h2>{E(h1)}: přehled nabídky</h2><p>Na této stránce je {n} {R.plural(n, 'kus', 'kusy', 'kusů')} z českých e‑shopů, "
              f"ceny od {R.kc(lo)} do {R.kc(hi)}.{colours} Nahoře jsou kusy, které najdete ve více obchodech, u nich má srovnání největší smysl. "
              "Filtry vlevo zúží výběr podle rozměru, ceny, barvy, materiálu, značky nebo obchodu.</p>")
+    if mode != "czk":
+        prose = f"<h2>{E(h1)}: přehled nabídky</h2><p>Na této stránce je {n} produktů z českých e-shopů.{colours} Jednotkové ceny podlah jsou označené v Kč/m² jen tehdy, když máme doloženou jednotku.</p>"
     return prose, q

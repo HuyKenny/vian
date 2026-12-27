@@ -17,6 +17,7 @@ from datetime import date
 from pathlib import Path
 
 import taxonomy as X
+import flooring as F
 
 APP = Path(__file__).resolve().parent.parent
 RAW = APP / "data/raw"
@@ -69,6 +70,12 @@ def full_mode():
     return os.environ.get("VIAN_FULL") == "1" or not WEEKLY.exists() or bool(new_shops())
 
 
+def area_candidate(r):
+    return bool(re.search(r"vinyl|podlah|\bspc\b|\blvt\b", (r.get("t") or "") + " " + (r.get("cat") or ""), re.I))
+
+def area_product(cat, title):
+    return cat == "vinylove-podlahy" or (cat == "podlahove-listy" and bool(re.search(r"\bpodlozk\w*", X.fold(title))))
+
 def todays_prices(path):
     over = {}
     if path.exists():
@@ -76,7 +83,7 @@ def todays_prices(path):
             for line in f:
                 r = json.loads(line)
                 if float(r.get("p") or 0) > 0 and r.get("go"):
-                    over[r["id"]] = (r["p"], r.get("was"), r["go"], r.get("url"))
+                    over[r["id"]] = (r["p"], r.get("was"), r["go"], r.get("url"), F.normalized_offer(r) if "price_basis" in r or area_candidate(r) else {}, norm_ean(r.get("ean")), r.get("mpn"))
     return over
 
 
@@ -112,6 +119,10 @@ def read_shop(s, full):
             if o:
                 r["p"], r["was"], r["go"] = o[0], o[1], o[2]
                 r["url"] = o[3] or r.get("url")
+                # Daily amount and its unit evidence must come from the same feed record.
+                if o[4] or area_candidate(r):
+                    same = not (norm_ean(r.get("ean")) and o[5] and norm_ean(r.get("ean")) != o[5]) and not (r.get("mpn") and o[6] and r["mpn"] != o[6])
+                    r.update(o[4] if same and o[4] else F.extract_price_basis(o[0]))
             recs.append(r)
     return recs
 
@@ -175,6 +186,7 @@ def load_offers(shops):
                 "cat": cat, "cw": 2 if verdict[1] and verdict[0] == cat else 1,   # the title itself names the category: its vote counts double
                 "path": r.get("cat") or "", "dims": X.dims(r["t"], desc, cat),
                 "colors": colors, "mats": mats, "styles": styles, "feats": feats,
+                **({"area_pricing": True, **F.normalized_offer(r)} if area_product(cat, r["t"] + " " + path) else {}),
             })
         for path, c in per_path.items():
             n = sum(c.values())
@@ -331,7 +343,8 @@ def cluster(offers, shop_rank):
                 best.setdefault(o["shop"], o)
             offs = sorted(best.values(), key=lambda o: (o["price"], shop_rank.get(o["shop"], 99)))
             var.append({"label": variant_label(offs[0]), "title": offs[0]["title"], "price": offs[0]["price"], "img": offs[0]["img"], "dims": offs[0]["dims"],
-                        "colors": offs[0]["colors"], "offers": [{"shop": o["shop"], "price": o["price"], "was": o["was"], "go": o["go"], "url": o["url"]} for o in offs]})
+                        "colors": offs[0]["colors"], "ean": offs[0].get("ean") or "", "offers": [{"shop": o["shop"], "price": o["price"], "was": o["was"], "go": o["go"], "url": o["url"],
+                                                     **({k: o.get(k) for k in ("area_pricing", "price_basis", "pack_m2", "price_m2", "carton_price_czk")} if o.get("area_pricing") else {})} for o in offs]})
         if len(var) > 1:      # what really differs between the variants: words that are not shared by all of them
             toks = [re.findall(r"[^\s,;:()]+", v["title"]) for v in var]
             common = set.intersection(*[{t.lower() for t in tk} for tk in toks])
@@ -384,6 +397,7 @@ def cluster(offers, shop_rank):
         products.append({
             "id": pid, "name": name, "brand": brands.most_common(1)[0][0] if brands else "", "ean": eans[0] if eans else "",
             "cat": pick_cat(cats, desc), "desc": desc, "img": img, "imgs": imgs[:7],
+            "area_pricing": any(o.get("area_pricing") for o in allo),
             "dry": " ".join({o["name"] for o in allo}).lower()[:600],
             "paths": " ".join(sorted({o["path"] for o in allo if o["path"]}))[:500],
             "offers": shop_offers, "price": shop_offers[0]["price"], "variants": var if len(var) > 1 else [],
@@ -443,8 +457,8 @@ def sanity(products):
     """Price errors in feeds: an offer under 45 % of the same product's other offers is dropped."""
     dropped = 0
     for p in products:
-        if len(p["offers"]) < 3:
-            continue
+        if len(p["offers"]) < 3 or p.get("area_pricing"):
+            continue  # raw carton prices and prices per m² are not comparable
         keep = []
         for o in p["offers"]:
             others = [x["price"] for x in p["offers"] if x is not o]
@@ -526,6 +540,8 @@ def collect_study_data(products, state):
     agg = state.setdefault("agg", {})
     claims, spreads = [], []
     for p in products:
+        if p.get("area_pricing"):
+            continue  # preserve legacy history; do not generate raw mixed-unit discount/spread claims
         o = p["offers"][0]
         claim = o.get("was") or 0
         if claim > o["price"] and (claim - o["price"]) / claim <= 0.8:
@@ -588,7 +604,7 @@ def gone_products(products, state, last_seen_snapshot, offered=None):
         for s in sorted(moved, key=lambda s: moved[s][1])[:len(moved) - REDIRECT_CAP]:
             moved.pop(s)
     state["snap"] = {p["id"]: {"slug": p["slug"], "name": p["name"], "brand": p["brand"], "cat": p["cat"], "img": p["img"],
-                               "price": p["price"]} for p in products if p.get("page")}
+                               "price": p["price"], **({"area_pricing": True} if p.get("area_pricing") else {})} for p in products if p.get("page")}
     return gone
 
 
