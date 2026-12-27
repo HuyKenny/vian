@@ -25,7 +25,8 @@ class FlooringTaxonomyTest(unittest.TestCase):
 
     def test_underlays_and_profiles(self):
         for title in ("Podložka pod vinylovou podlahu", "Podložka pro klikací vinyl",
-                      "Lišta pro lepené vinylové podlahy", "Lišta z vinylu", "Přechodový profil pro LVT"):
+                      "Lišta pro lepené vinylové podlahy", "Lišta z vinylu", "Přechodový profil pro LVT",
+                      "Vinylová podlahová lišta", "Vinylové podlahové podložky"):
             self.assert_cat(title, "Vinylové podlahy", "podlahove-listy", "vinylove-podlahy")
 
     def test_actual_floor_model_and_types(self):
