@@ -823,6 +823,29 @@ def floor_accessory_path(path):
                 and re.search(r"\b(?:vinylov\w*|laminatov\w*|plovouc\w*) podlah", path))
 
 
+# Material used to glue/install vinyl is not flooring. Explicit product heads
+# such as "Set pro lepení vinylových dílců" describe an application kit; its
+# 50/125 m² denotes adhesive coverage, not flooring sold in a carton. An
+# otherwise abbreviated SCHÖNOX iFLOOR model needs an explicit adhesive-leaf
+# context; generic floor titles mentioning the kit in a suffix stay flooring.
+FLOORING_ADHESIVE_KIT_HEAD = re.compile(
+    r"^(?:schonox )?(?:set|sada) (?:pro|na|k) lepeni "
+    r"(?:vinyl\w* (?:dilc|podlah|lamel)\w*|lvt\b)", I)
+FLOORING_ADHESIVE_LEAF = re.compile(
+    r"^(?:lepidla|penetrace|(?:sety|sady) (?:pro|na|k) lepeni)"
+    r"(?: (?:pro|na|k))? (?:vinyl\w*|lvt)\b", I)
+
+
+def flooring_adhesive_kit(title, path=""):
+    """True for an explicit vinyl-gluing kit, not a glued vinyl floor."""
+    t = fold(clean(title)).replace("-", " ")
+    if FLOORING_ADHESIVE_KIT_HEAD.search(t):
+        return True
+    leaf = re.split(r"\s*(?:>|/|\|)\s*", fold(path))[-1].strip()
+    return bool(re.match(r"^(?:schonox )?ifloor\b", t, I)
+                and FLOORING_ADHESIVE_LEAF.search(leaf))
+
+
 def title_class(rec):
     """What the TITLE says: (category, strong) or (VETOED, True) or (None, False).
 
@@ -836,6 +859,8 @@ def title_class(rec):
     p = fold(rec.get("cat") or "")
     if VETO_PATH.search(p):
         return VETOED, True
+    if flooring_adhesive_kit(t, p):
+        return "podlahove-listy", True
     best = None
     for i, (slug, rx) in enumerate(TITLE_RULES):
         m = rx.search(t)

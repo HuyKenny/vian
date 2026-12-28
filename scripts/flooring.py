@@ -170,9 +170,115 @@ def extract_price_basis(price, title="", description="", fields=None, params=Non
     return result
 
 
-def normalized_offer(record):
+# The Baumax feed has demonstrated contradictory area pricing in both
+# directions. Its quantity/base measure alone cannot establish what the
+# monetary amount buys. Apply the stricter interpretation only to its
+# area-priced rows, and version the metadata so frozen/feed-cache records
+# created before the guard cannot silently retain an inferred price.
+_GUARD = 1
+_KEYS = ("price_basis", "pack_m2", "price_m2", "carton_price_czk")
+_PIECE_MONEY = re.compile(rf"(?<![\d.,])({_NUM})\s*{_CURRENCY}\s*(?:/|za)\s*(?:ks|kus)(?!\w)", re.I)
+_PIECE_RAW = re.compile(rf"^\s*({_NUM})\s*(?:{_CURRENCY})?\s*(?:/|za)\s*(?:ks|kus)\s*$", re.I)
+
+
+def extract_offer_basis(price, title="", description="", fields=None, params=None, shop=None):
+    """Price evidence for a candidate area-priced merchant row.
+
+    For the ambiguous Baumax feed, accept only explicit unit-bearing amounts
+    tied to THIS raw price. Disregard its structured measure as price/pack
+    evidence. Keep explicitly labelled pack area, not item's dimensions.
+    Dedicated price-unit fields may corroborate (or contradict) monetary
+    evidence, but cannot establish it by themselves here.
+    """
+    if shop != "baumax":
+        return extract_price_basis(price, title, description, fields, params)
+    pairs = list((fields or {}).items()) + list((params or {}).items() if isinstance(params, dict) else params or ())
+    named = [(_key(k), v) for k, v in pairs]
+    raw = _decimal(price)
+    unknown = {**extract_price_basis(price), "price_basis_guard": _GUARD}
+    if raw is None:
+        return unknown
+    money_fields = {k: v for k, v in (fields or {}).items() if _key(k) in {"price", "pricevat", "saleprice"}}
+    # Use original labels for the parser and preserve all competing coverage.
+    area_params = [(k, v) for k, v in named if k in _FIELD_AREA]
+    # Derive only explicit monetary basis, never unverified Google measure.
+    evidence = extract_price_basis(price, title, description, money_fields, area_params)
+    prose = [_text(title), _text(description)]
+    prices = {"m2": set(), "pack": set(), "piece": set()}
+    for value in prose:
+        for regex, amount_i, unit_i in ((_MONEY, 1, 2), (_MONEY_BEFORE, 2, 1)):
+            for m in regex.finditer(value):
+                amount = _decimal(m.group(amount_i))
+                if amount is not None:
+                    prices[_basis(m.group(unit_i))].add(amount)
+        for m in _PIECE_MONEY.finditer(value):
+            amount = _decimal(m.group(1))
+            if amount is not None:
+                prices["piece"].add(amount)
+    for value in money_fields.values():
+        m = re.fullmatch(rf"\s*({_NUM})\s*(?:{_CURRENCY})?\s*(?:/|za)\s*({_UNIT})\s*", str(value), re.I)
+        if m:
+            amount = _decimal(m.group(1))
+            if amount is not None:
+                prices[_basis(m.group(2))].add(amount)
+        m = _PIECE_RAW.fullmatch(str(value))
+        if m and _same_price(_decimal(m.group(1)), raw):
+            prices["piece"].add(_decimal(m.group(1)))
+    # Do not silently choose an old, sale or competing price from prose.
+    # This source-specific guard has no authoritative way to tell them apart.
+    if any(len(values) > 1 for values in prices.values()):
+        return unknown
+    area = evidence.get("pack_m2")
+    piece = next(iter(prices["piece"])) if len(prices["piece"]) == 1 else None
+    metre = next(iter(prices["m2"])) if prices["m2"] else None
+    package = next(iter(prices["pack"])) if prices["pack"] else None
+    if package and piece and not _same_price(package, piece):
+        return unknown
+    if metre and (package or piece):
+        # Both quoted amounts may have an explicit unit but be unrelated to
+        # this carton size (or one of them stale). Require their consistency.
+        if not area or abs(metre * Decimal(str(area)) - (package or piece)) > Decimal("1.00"):
+            return unknown
+    if evidence["price_basis"] == "unknown":
+        # A piece can be a whole roll/box, or only one plank. Accept it as
+        # a package only if an explicit same-offer /m² price independently
+        # agrees with the labelled pack area and amount per piece. Never let
+        # this fallback conceal competing prices attached to the raw amount.
+        if (piece and _same_price(piece, raw) and area and len(prices["m2"]) == 1
+                and not any(_same_price(v, raw) for v in prices["m2"])
+                and (not prices["pack"] or prices["pack"] == {piece})
+                and abs(raw - next(iter(prices["m2"])) * Decimal(str(area))) <= Decimal("1.00")):
+            evidence = extract_price_basis(price, description=f"{raw} CZK/balení; obsah balení {area} m2")
+    elif evidence.get("price_basis") == "m2" and piece and area:
+        # When both per-area and piece prices are printed, only label the latter
+        # as carton if it agrees with explicit coverage. If both claim the same
+        # raw amount inconsistently, there is no trustworthy unit.
+        if abs(piece - raw * Decimal(str(area))) <= Decimal("1.00") and (not prices["pack"] or prices["pack"] == {piece}):
+            evidence["carton_price_czk"] = float(piece)
+        elif _same_price(piece, raw):
+            return unknown
+    # Explicit competing price-unit labels cannot be ignored.
+    for key, value in named:
+        if key in _FIELD_BASIS and str(value).strip():
+            b = _basis(value)
+            if b is None and str(value).strip().lower() in {"ks", "kus"} and evidence.get("price_basis") == "pack":
+                b = "pack"  # accepted only with independent monetary/area evidence above
+            if b != evidence.get("price_basis"):
+                return unknown
+    if evidence.get("price_m2") is None:
+        return unknown
+    return {**evidence, "price_basis_guard": _GUARD}
+
+
+def normalized_offer(record, shop=None):
     """Return fresh raw metadata if present or conservative legacy extraction."""
+    if shop == "baumax":
+        if record.get("price_basis_guard") == _GUARD:
+            return {**{k: record.get(k) for k in _KEYS}, "price_basis_guard": _GUARD}
+        # Cached old normalized fields lack provenance. Re-read only the
+        # row's own explicit text, not the derived metadata or another row.
+        return extract_offer_basis(record.get("p"), record.get("t"), record.get("d"), shop=shop)
     if "price_basis" in record:
         # Explicit unknown is not a request to reuse old title-price evidence.
-        return {k: record.get(k) for k in ("price_basis", "pack_m2", "price_m2", "carton_price_czk")}
+        return {k: record.get(k) for k in _KEYS}
     return extract_price_basis(record.get("p"), record.get("t"), record.get("d"))

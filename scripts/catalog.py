@@ -73,17 +73,21 @@ def full_mode():
 def area_candidate(r):
     return bool(re.search(r"vinyl|podlah|\bspc\b|\blvt\b", (r.get("t") or "") + " " + (r.get("cat") or ""), re.I))
 
-def area_product(cat, title):
-    return cat == "vinylove-podlahy" or (cat == "podlahove-listy" and bool(re.search(r"\bpodlozk\w*", X.fold(title))))
+def area_product(cat, title, path=""):
+    # Adhesive coverage is not flooring in the carton, even in a vendor path
+    # that loosely groups adhesive kits and underlays together.
+    if X.flooring_adhesive_kit(title, path):
+        return False
+    return cat == "vinylove-podlahy" or (cat == "podlahove-listy" and bool(re.search(r"\bpodlozk\w*", X.fold(title + " " + path))))
 
-def todays_prices(path):
+def todays_prices(path, shop=None):
     over = {}
     if path.exists():
         with gzip.open(path, "rt", encoding="utf-8") as f:
             for line in f:
                 r = json.loads(line)
                 if float(r.get("p") or 0) > 0 and r.get("go"):
-                    over[r["id"]] = (r["p"], r.get("was"), r["go"], r.get("url"), F.normalized_offer(r) if "price_basis" in r or area_candidate(r) else {}, norm_ean(r.get("ean")), r.get("mpn"))
+                    over[r["id"]] = (r["p"], r.get("was"), r["go"], r.get("url"), F.normalized_offer(r, shop) if "price_basis" in r or area_candidate(r) else {}, norm_ean(r.get("ean")), r.get("mpn"))
     return over
 
 
@@ -110,7 +114,7 @@ def read_shop(s, full):
     p = (RAW if full else WEEKLY) / f"{s['id']}.jsonl.gz"
     if not p.exists():
         return []
-    over = {} if full else todays_prices(RAW / f"{s['id']}.jsonl.gz")
+    over = {} if full else todays_prices(RAW / f"{s['id']}.jsonl.gz", s["id"])
     recs = []
     with gzip.open(p, "rt", encoding="utf-8") as f:
         for line in f:
@@ -122,7 +126,7 @@ def read_shop(s, full):
                 # Daily amount and its unit evidence must come from the same feed record.
                 if o[4] or area_candidate(r):
                     same = not (norm_ean(r.get("ean")) and o[5] and norm_ean(r.get("ean")) != o[5]) and not (r.get("mpn") and o[6] and r["mpn"] != o[6])
-                    r.update(o[4] if same and o[4] else F.extract_price_basis(o[0]))
+                    r.update(o[4] if same and o[4] else F.extract_offer_basis(o[0], shop=s["id"]))
             recs.append(r)
     return recs
 
@@ -186,7 +190,7 @@ def load_offers(shops):
                 "cat": cat, "cw": 2 if verdict[1] and verdict[0] == cat else 1,   # the title itself names the category: its vote counts double
                 "path": r.get("cat") or "", "dims": X.dims(r["t"], desc, cat),
                 "colors": colors, "mats": mats, "styles": styles, "feats": feats,
-                **({"area_pricing": True, **F.normalized_offer(r)} if area_product(cat, r["t"] + " " + path) else {}),
+                **({"area_pricing": True, **F.normalized_offer(r, s["id"])} if area_product(cat, r["t"], path) else {}),
             })
         for path, c in per_path.items():
             n = sum(c.values())
