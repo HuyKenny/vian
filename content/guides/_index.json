@@ -1,5 +1,37 @@
 [
  {
+  "slug": "jak-vycistit-spary",
+  "h1": "Jak vyčistit spáry v koupelně, v kuchyni i na podlaze",
+  "title": "Jak vyčistit spáry mezi dlaždicemi: co funguje a co ne",
+  "date": "2026-12-29",
+  "related": [
+   "/uklidove-pomucky/",
+   "/koupelnove-doplnky/",
+   "/sprchove-kouty/"
+  ],
+  "rules": {
+   "cat": [
+    "uklidove-pomucky"
+   ]
+  }
+ },
+ {
+  "slug": "jak-vycistit-mycku",
+  "h1": "Jak vyčistit myčku: filtr, ramena a zápach",
+  "title": "Jak vyčistit myčku nádobí krok za krokem",
+  "date": "2026-12-29",
+  "related": [
+   "/mycky/",
+   "/trouby-a-varne-desky/",
+   "/kuchynske-nacini/"
+  ],
+  "rules": {
+   "cat": [
+    "mycky"
+   ]
+  }
+ },
+ {
   "slug": "jak-vycistit-pracku",
   "h1": "Jak vyčistit pračku: buben, těsnění, filtr a zápach",
   "title": "Jak vyčistit pračku a zbavit ji zápachu krok za krokem",
