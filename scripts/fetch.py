@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 import html
-from flooring import extract_price_basis
+from flooring import extract_offer_basis
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from xml.etree import ElementTree as ET
 
@@ -108,10 +108,10 @@ def cj_gql(query):
             time.sleep(wait)
 
 
-def flooring_meta(price, title, description, path, fields=None, params=None):
+def flooring_meta(price, title, description, path, fields=None, params=None, shop=None):
     # Limit the more expensive extraction to candidate floor offers.
     if re.search(r"vinyl|podlah|\bspc\b|\blvt\b", (title or "") + " " + (path or ""), re.I):
-        return extract_price_basis(price, title, description, fields, params)
+        return extract_offer_basis(price, title, description, fields, params, shop)
     return {}
 
 
@@ -191,7 +191,7 @@ def cj_offers(shop):
                "img": p.get("imageLink") or "", "imgs": (p.get("additionalImageLink") or [])[:5],
                "p": sale if 0 < sale < price else price, "was": price if 0 < sale < price else 0,
                "url": p.get("link") or "", "go": go, "cat": path, "col": p.get("color") or "",
-               **flooring_meta(sale if 0 < sale < price else price, p["title"], p.get("description"), path)}
+               **flooring_meta(sale if 0 < sale < price else price, p["title"], p.get("description"), path, shop=shop.get("id"))}
 
 
 # ---------------------------------------------------------------- XML feeds (Heureka SHOPITEM / Google RSS)
@@ -256,7 +256,7 @@ def xml_offers(shop, resp, link_of):
                "d": re.sub(r"<[^>]+>", " ", html.unescape(desc or ""))[:1500], "b": brand or "", "ean": ean or "", "mpn": mpn,
                "img": img or "", "imgs": [i for i in imgs if i][:5], "p": price, "was": was, "url": plain, "go": go,
                "cat": html.unescape(cat or ""), "col": pmap.get("barva") or d.get("color") or "",
-               **flooring_meta(price, title, desc, cat, d, params)}
+               **flooring_meta(price, title, desc, cat, d, params, shop.get("id"))}
 
 
 def open_url(url):
